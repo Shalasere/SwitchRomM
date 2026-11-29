@@ -8,7 +8,9 @@ Current Nintendo-style mapping (code-level, see `source/input.cpp` and on-screen
 - Y (left): Open queue
 - X (top): Start downloads (from queue)
 - Minus: open ROM search keyboard (ROMS view)
-- R: open Diagnostics (PLATFORMS view), refresh probe (DIAGNOSTICS view)
+- R: open Diagnostics (PLATFORMS view), refresh probe (DIAGNOSTICS view), toggle the burn-in screen (DOWNLOADING view)
+
+While downloading, the burn-in screen also comes on by itself after 3 minutes without input; any button then just wakes the display.
 - Plus / Start: Quit
 
 Diagnostics launch is intentionally restricted to PLATFORMS to keep ROM footer controls uncluttered.

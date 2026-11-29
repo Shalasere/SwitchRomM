@@ -19,6 +19,7 @@ namespace {
 
 constexpr uint64_t kSpeedTestBytes = 40ULL * 1024ULL * 1024ULL;
 constexpr int kEarlyFramesLogged = 5;
+constexpr uint64_t kIdleBeforeBurnInMs = 3ULL * 60ULL * 1000ULL;
 
 // Status::lastSpeedMBps uses negative values for a test that is running or failed.
 constexpr double kSpeedTestPending = -1.0;
@@ -152,6 +153,18 @@ void keepAwakeWhileDownloading(App& app) {
     if (downloading != app.keepingAwake) {
         setKeepAwake(downloading);
         app.keepingAwake = downloading;
+    }
+}
+
+void startBurnInWhenIdle(App& app) {
+    if (app.nowMs - app.lastInputMs < kIdleBeforeBurnInMs) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(app.status.mutex);
+    if (app.status.currentView == Status::View::DOWNLOADING && !app.status.burnInMode) {
+        app.status.burnInMode = true;
+        app.burnInStartedWhenIdle = true;
+        logLine("No input for a while; burn-in prevention screen enabled.");
     }
 }
 

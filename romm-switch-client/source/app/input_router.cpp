@@ -331,12 +331,37 @@ bool onViewAction(App& app, Status::View view, Action action) {
 
 } // namespace
 
+namespace {
+
+// Turn off a burn-in screen that came on by itself. A manually enabled one stays until R or B.
+bool wakeFromIdleBurnIn(App& app) {
+    if (!app.burnInStartedWhenIdle) {
+        return false;
+    }
+    app.burnInStartedWhenIdle = false;
+    std::lock_guard<std::mutex> lock(app.status.mutex);
+    if (!app.status.burnInMode) {
+        return false;
+    }
+    app.status.burnInMode = false;
+    logLine("Input received; burn-in prevention screen disabled.");
+    app.viewChangedThisFrame = true;
+    return true;
+}
+
+} // namespace
+
 void handlePendingInput(App& app) {
     SDL_Event event;
     while (!app.viewChangedThisFrame && SDL_PollEvent(&event)) {
         const Action action = translateEvent(event);
-        if (action != Action::None) {
-            logDebug("Input action: " + std::to_string(static_cast<int>(action)), "INPUT");
+        if (action == Action::None) {
+            continue;
+        }
+        logDebug("Input action: " + std::to_string(static_cast<int>(action)), "INPUT");
+        app.lastInputMs = app.nowMs;
+        if (wakeFromIdleBurnIn(app)) {
+            continue; // the press only wakes the display, like a screensaver
         }
         handleAction(app, action);
     }

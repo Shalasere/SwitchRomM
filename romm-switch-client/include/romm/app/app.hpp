@@ -43,6 +43,10 @@ struct App {
     bool viewChangedThisFrame{false};
     // Auto-sleep and dimming are paused, which is done only while downloads run.
     bool keepingAwake{false};
+    // When the last button was pressed, and whether the burn-in screen came on by itself (then
+    // any button just wakes the display).
+    uint64_t lastInputMs{0};
+    bool burnInStartedWhenIdle{false};
     // Milliseconds since boot, sampled once per frame (drives pairing timeouts).
     uint64_t nowMs{0};
 };
@@ -63,6 +67,10 @@ void pollBackgroundJobs(App& app);
 // Pause auto-sleep and screen dimming while downloads run, and restore them when they stop, so an
 // idle app lets the console sleep like any other.
 void keepAwakeWhileDownloading(App& app);
+
+// Like a screensaver: the downloading screen switches to the burn-in screen after a few minutes
+// without input, since the display stays on while downloads run.
+void startBurnInWhenIdle(App& app);
 
 // Debug log of the first few frames, to help diagnose a crash right after launch.
 void logEarlyFrame(App& app);

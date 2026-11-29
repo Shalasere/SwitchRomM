@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
         app.render.covers.start();
         romm::loadConfiguration(app);
 
+        app.lastInputMs = millisecondsSinceBoot(); // the idle timer starts at launch
         // Each frame: apply finished background work, handle input, draw.
         while (app.running && appletMainLoop()) {
             app.nowMs = millisecondsSinceBoot();
@@ -44,6 +45,7 @@ int main(int argc, char** argv) {
             romm::keepAwakeWhileDownloading(app);
             app.render.covers.uploadFinishedCover(video.renderer);
             romm::handlePendingInput(app);
+            romm::startBurnInWhenIdle(app);
             romm::repeatHeldScroll(app, video.pad);
             romm::ui::renderFrame(video.renderer, app.status, app.config, app.account.snapshot(), app.render);
             romm::logEarlyFrame(app);
