@@ -4,6 +4,14 @@ Two things here:
 - `hello-switch/`: minimal libnx sample to check your devkitPro setup.
 - `romm-switch-client/`: SDL2/libnx RomM downloader (the one you want).
 
+## Install on a Switch
+
+Download `SwitchRomM-vX.Y.Z.zip` from the [latest release](https://github.com/Shalasere/SwitchRomM/releases/latest) and extract it to the root of the SD card. It places the app at `switch/romm_switch_client/romm-switch-client.nro`. Launch it from hbmenu and pair it with RomM from the account screen (Minus). Later versions can be installed from the in-app updater (L).
+
+## Releasing
+
+Bump `APP_VERSION` in `romm-switch-client/Makefile`, commit, then push a matching tag (`git tag v0.3.0 && git push origin v0.3.0`). CI runs every check, then publishes the release with the SD-card zip and the bare `.nro` that the in-app updater downloads.
+
 ## Candidate update (0.3.0)
 
 Device pairing with browser approval/QR, token-code exchange and the account/session architecture are described in [the 0.3.0 architecture notes](docs/ACCOUNT-ARCHITECTURE.md). Earlier API/download fixes are covered in [the November update notes](docs/UPDATE-2026-11.md). `API_TOKEN` takes precedence over username/password; use a raw token without the `Bearer` prefix.

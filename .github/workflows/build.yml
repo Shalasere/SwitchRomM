@@ -34,3 +34,33 @@ jobs:
           path: |
             romm-switch-client/romm-switch-client.nro
             romm-switch-client/romm-switch-client.nro.sha256
+  release:
+    # Pushing a version tag (e.g. v0.3.0) publishes the build that passed every job above.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [format, host, switch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Check the tag matches APP_VERSION
+        run: |
+          version=$(sed -n 's/^APP_VERSION *:= *//p' romm-switch-client/Makefile)
+          test "v${version}" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} does not match APP_VERSION ${version}"; exit 1; }
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: switchromm-candidate
+          path: dist
+      - name: Package for the SD card
+        working-directory: dist
+        run: |
+          mkdir -p switch/romm_switch_client
+          cp romm-switch-client.nro switch/romm_switch_client/
+          zip -r "SwitchRomM-${GITHUB_REF_NAME}.zip" switch
+          sha256sum -c romm-switch-client.nro.sha256
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --generate-notes \
+            "dist/SwitchRomM-${GITHUB_REF_NAME}.zip" dist/romm-switch-client.nro
