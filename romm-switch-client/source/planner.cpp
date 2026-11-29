@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <limits>
 
 namespace romm {
 
@@ -35,7 +36,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             gameFiles.push_back(rf);
         }
     }
-    if (gameFiles.empty() && !g.downloadUrl.empty()) {
+    if (g.files.empty() && !g.downloadUrl.empty()) {
         RomFile rf;
         rf.id = g.fileId;
         rf.name = g.fsName.empty() ? g.title : g.fsName;
@@ -93,7 +94,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
         // Group by parent directory (if provided), pick the best-scoring group, download all files in that group.
         struct Group {
             std::vector<RomFile> files;
-            int bestScore{0};
+            int bestScore{std::numeric_limits<int>::min()};
             uint64_t totalSize{0};
         };
 
@@ -121,9 +122,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
         for (const auto& rf : gameFiles) {
             std::string dir = rf.path;
             auto slash = dir.find_last_of("/\\");
-            if (slash != std::string::npos) {
-                dir = dir.substr(0, slash);
-            }
+            dir = (slash == std::string::npos) ? std::string() : dir.substr(0, slash);
             dir = toLowerStr(dir);
             Group& ggrp = groups[dir];
             ggrp.files.push_back(rf);
@@ -158,7 +157,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             std::string ext = toLowerStr(rf.name.substr(dot));
             for (size_t i = 0; i < prefer.size(); ++i) {
                 if (ext == prefer[i]) {
-                    return static_cast<int>(prefer.size() - i);
+                    return static_cast<int>(prefer.size() - i) - (hasAvoidToken(rf.name) ? 1000 : 0);
                 }
             }
             int sc = 0;
@@ -168,7 +167,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             return sc;
         };
         const RomFile* best = nullptr;
-        int bestScore = -1;
+        int bestScore = std::numeric_limits<int>::min();
         uint64_t bestSize = 0;
         for (const auto& rf : gameFiles) {
             int sc = score(rf);

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Local-only integration checks using synthetic bytes, never real ROMs/accounts."""
+import http.server
+import json
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+
+SMALL = b"small fixture\x00" * 64
+LARGE = bytes(range(256)) * 8192
+
+
+def run_case(binary, mode):
+    requests = []
+    interrupted = False
+    refreshed = False
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_HEAD(self):
+            self.respond(head=True)
+
+        def do_GET(self):
+            self.respond(head=False)
+
+        def respond(self, head):
+            nonlocal interrupted, refreshed
+            requests.append((self.command, self.path, self.headers.get("Range")))
+            expected_auth = "Basic dXNlcjpwYXNz" if mode == "basic" else "Bearer fixture-token"
+            if mode == "external" and self.path != "/api/roms/13":
+                expected_auth = None
+            if self.headers.get("Authorization") != expected_auth:
+                self.send_error(401)
+                return
+            if self.path == "/api/roms/13":
+                files = [
+                    {"id": 9, "file_name": "small file.bin", "file_size_bytes": len(SMALL)},
+                    {"id": 10, "file_name": "large.bin", "file_size_bytes": len(LARGE)},
+                ]
+                if mode == "external":
+                    for f in files:
+                        from urllib.parse import quote
+                        f["download_url"] = f"http://localhost:{server.server_port}/api/roms/{f['id']}/files/content/{quote(f['file_name'])}"
+                body = json.dumps({"files": files}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if not head:
+                    self.wfile.write(body)
+                return
+            if mode.isdigit():
+                self.send_error(int(mode))
+                return
+            if head and mode == "head405":
+                self.send_error(405)
+                return
+            if self.path == "/api/roms/9/files/content/small%20file.bin":
+                body = SMALL
+            elif self.path == "/api/roms/10/files/content/large.bin":
+                body = LARGE
+            else:
+                self.send_error(404)
+                return
+            if mode == "refresh" and head and body == SMALL and not refreshed:
+                refreshed = True
+                self.send_response(200)
+                self.send_header("Content-Length", "1")
+                self.end_headers()
+                return
+            start, end = 0, len(body) - 1
+            range_header = self.headers.get("Range")
+            if range_header:
+                start_s, end_s = range_header.removeprefix("bytes=").split("-", 1)
+                start = int(start_s)
+                if end_s:
+                    end = int(end_s)
+            self.send_response(206 if range_header else 200)
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if range_header:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
+            self.end_headers()
+            if head:
+                return
+            if mode == "disconnect" and body == LARGE and not interrupted and not range_header:
+                interrupted = True
+                self.wfile.write(body[:len(body)//2])
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+                return
+            self.wfile.write(body[start:end+1])
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with tempfile.TemporaryDirectory(prefix="switchromm-integration-") as tmp:
+            expected = {"401": "authentication failed", "403": "access denied", "404": "endpoint not found"}
+            if mode == "existing":
+                folder = pathlib.Path(tmp) / "test" / "Fixture_13"
+                folder.mkdir(parents=True)
+                (folder / "small file.bin").write_bytes(SMALL)
+                (folder / "large.bin").write_bytes(LARGE)
+            result = subprocess.run([
+                str(binary), f"http://127.0.0.1:{server.server_port}", tmp,
+                "failure" if mode in expected else ("basic" if mode == "basic" else "success"), expected.get(mode, ""),
+            ], capture_output=True, text=True, timeout=30, cwd=tmp)
+            assert result.returncode == 0, (mode, result.returncode, result.stdout, result.stderr)
+            if mode not in expected:
+                outputs = [p for p in pathlib.Path(tmp).rglob("*") if p.is_file() and p.suffix == ".bin"]
+                assert len(outputs) == 2, (mode, outputs)
+                assert sorted(p.read_bytes() for p in outputs) == sorted([SMALL, LARGE]), mode
+                # Correct metadata for a tiny file must not cause redundant refresh.
+                assert sum(path == "/api/roms/13" for _, path, _ in requests) == (2 if mode == "refresh" else 1), requests
+                if mode == "existing":
+                    assert all(path == "/api/roms/13" for _, path, _ in requests), requests
+                if mode == "head405":
+                    assert any(method == "GET" and r == "bytes=0-0" for method, _, r in requests)
+                if mode == "disconnect":
+                    assert interrupted
+                    assert any(r and r != "bytes=0-0" for _, _, r in requests), requests
+            print(f"PASS {mode}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+if __name__ == "__main__":
+    binary = pathlib.Path(sys.argv[1]).resolve()
+    for mode in ("bundle", "basic", "external", "existing", "head405", "disconnect", "refresh", "401", "403", "404"):
+        run_case(binary, mode)

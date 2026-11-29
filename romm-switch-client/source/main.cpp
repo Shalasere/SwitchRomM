@@ -1421,7 +1421,8 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
         SDL_RenderDrawRect(renderer, &box);
         drawText(renderer, box.x + padL, box.y + padY, titleLine, text, scale);
         if (!label.empty()) {
-            drawText(renderer, box.x + padL, box.y + padY + charH + gapY, label, text, scale);
+            const int labelX = box.x + (w - textWLabel) / 2;
+            drawText(renderer, labelX, box.y + padY + charH + gapY, label, text, scale);
         }
         SDL_RenderPresent(renderer);
         return;

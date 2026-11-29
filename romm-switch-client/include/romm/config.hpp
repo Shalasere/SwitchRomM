@@ -8,9 +8,9 @@ namespace romm {
 struct Config {
     // Parsed config schema version (JSON); .env paths default to current behavior.
     int schemaVersion{1};
-    // Base RomM server URL (http only)
+    // Base RomM server URL (HTTP or HTTPS)
     std::string serverUrl;
-    // Optional token (currently unused)
+    // Optional bearer token (takes precedence over Basic credentials)
     std::string apiToken;
     // Optional Basic auth credentials
     std::string username;

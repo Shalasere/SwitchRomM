@@ -28,11 +28,12 @@ ROMFS       := romfs
 
 APP_TITLE   := RomM Switch Client
 APP_AUTHOR  := Shalasere
-APP_VERSION := 0.2.8
+APP_VERSION := 0.2.9
 ICON        := assets/icon.jpg
 
-CURL_CFLAGS := $(shell curl-config --cflags 2>/dev/null)
-CURL_LIBS   := $(shell curl-config --libs 2>/dev/null)
+CURL_CONFIG ?= $(DEVKITPRO)/portlibs/switch/bin/curl-config
+CURL_CFLAGS := $(shell $(CURL_CONFIG) --cflags 2>/dev/null)
+CURL_LIBS   := $(shell $(CURL_CONFIG) --libs 2>/dev/null)
 ifeq ($(strip $(CURL_LIBS)),)
 $(error "switch-curl is required. Install it in devkitPro MSYS2: pacman -S switch-curl")
 endif

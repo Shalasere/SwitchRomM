@@ -1,0 +1,35 @@
+name: Build and test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: pip install clang-format==23.1.5
+      - run: tools/format.sh --check
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libcurl4-openssl-dev python3
+      - run: make -C romm-switch-client/tests
+      - run: ./romm_tests
+        working-directory: romm-switch-client/tests
+      - run: make -C romm-switch-client/tests integration
+  switch:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64@sha256:82575ea78651b530b2e232bb3799cfd1fe331514e053d5f724bb4b28191fb79d
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: make -C romm-switch-client -j2
+      - run: sha256sum romm-switch-client.nro > romm-switch-client.nro.sha256
+        working-directory: romm-switch-client
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: switchromm-candidate
+          path: |
+            romm-switch-client/romm-switch-client.nro
+            romm-switch-client/romm-switch-client.nro.sha256

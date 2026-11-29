@@ -13,6 +13,8 @@ CXXFLAGS ?= -std=c++17 -Wall -Wextra -I../include -I../tests/include -DUNIT_TEST
 
 TARGET := romm_tests
 SOURCES := ../source/api.cpp \
+           ../source/planner.cpp \
+           ../source/platform_prefs.cpp \
            ../source/config.cpp \
            ../source/filesystem.cpp \
            ../source/manifest.cpp \
@@ -24,6 +26,8 @@ SOURCES := ../source/api.cpp \
            ../source/stb_image_impl.cpp \
            ../tests/downloader_stubs.cpp \
            test_api.cpp \
+           test_auth.cpp \
+           test_planner.cpp \
            test_api_http.cpp \
            test_api_catch.cpp \
            test_downloader_plan.cpp \
@@ -45,9 +49,27 @@ SOURCES := ../source/api.cpp \
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES)
+$(TARGET): $(SOURCES) $(wildcard ../include/romm/*.hpp) $(wildcard include/*.hpp)
 	$(CXX) $(CXXFLAGS) -o $@ $(SOURCES)
 
 .PHONY: clean
 clean:
 	rm -f $(TARGET)
+
+# Real host HTTP/download path: no UNIT_TEST define and no downloader stubs.
+HOST_SOURCES := ../source/api.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
+                ../source/filesystem.cpp ../source/manifest.cpp ../source/http_common.cpp \
+                ../source/downloader.cpp ../source/queue_store.cpp ../source/speed_test.cpp \
+                host_download.cpp logger_stub.cpp
+HOST_HEADERS := $(wildcard ../include/romm/*.hpp)
+host_download: $(HOST_SOURCES) $(HOST_HEADERS)
+	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(HOST_SOURCES) $(shell pkg-config --libs libcurl)
+
+.PHONY: integration
+integration: host_download
+	python3 integration_download.py ./host_download
+
+# Explicit opt-in: this target builds the harness but never contacts a server.
+live_server: $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(HOST_HEADERS)
+	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(shell pkg-config --libs libcurl)
+

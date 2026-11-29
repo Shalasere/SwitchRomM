@@ -8,9 +8,10 @@
 - Temps live under `<download_dir>/temp/<safe-12>_<id>.tmp/00.part`. After full download:
   - **Single-part**: rename/copy `00.part` to `<download_dir>/<Title or fsName>_<id>.<ext>` (ID-suffixed to avoid collisions); temp folder and manifest removed.
   - **Multi-part**: rename `.part` -> `00/01...`, move temp to `<download_dir>/<Title or fsName>_<id>.<ext>/`, set archive bit so DBI treats it as one title; manifest removed.
-- File selection: fetch `/api/roms/{id}`, pick best `.xci/.nsp` from `files[]`, build `/api/roms/{id}/content/<fs_name>?file_ids=<id>`. No hidden-folder zips.
+- File selection: fetch `/api/roms/{id}`, pick best `.xci/.nsp` from `files[]`, use the server-provided `download_url` when present, otherwise build `/api/roms/{file_id}/files/content/{encoded_file_name}` (the ID is the file ID, not the ROM ID). No hidden-folder zips.
 
 ### HUD / badges
+- The bouncing download block centers its progress/connection text beneath the title.
 - Shows Current and Overall progress. Multi-file bundles show file progress (`N/M`). When all files are finalized, HUD switches to "Downloads complete".
 - Badges per ROM: hollow (not queued), grey (queued), white (downloading), green (completed on disk), orange (resumable), red (failed).
 - On startup, manifests in `temp/` load as Resumable (so you can retry), and final files on disk mark as Completed.

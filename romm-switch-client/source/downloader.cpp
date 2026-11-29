@@ -1,3 +1,4 @@
+#include "romm/auth.hpp"
 #include "romm/downloader.hpp"
 #include "romm/logger.hpp"
 #include "romm/filesystem.hpp"
@@ -8,7 +9,9 @@
 #include "romm/manifest.hpp"
 #include "romm/queue_store.hpp"
 #include "romm/speed_test.hpp"
+#ifdef __SWITCH__
 #include <switch.h>
+#endif
 #include <sys/socket.h>
 #include <netdb.h>
 #include <unistd.h>
@@ -27,8 +30,10 @@
 #include <chrono>
 #include <thread>
 #include <fstream>
+#ifdef __SWITCH__
 #include <sys/iosupport.h>
 #include <switch/runtime/devices/fs_dev.h> // fsdevSetConcatenationFileAttribute
+#endif
 
 namespace romm {
 
@@ -156,6 +161,7 @@ static std::string romFolderName(const Game& g) {
 struct PreflightInfo {
     bool supportsRanges{false};
     uint64_t contentLength{0};
+    std::string error;
 };
 
 #ifdef UNIT_TEST
@@ -262,15 +268,15 @@ static bool parsePartIndex(const std::string& name, int& outIdx) {
 }
 
 // Preflight: try HEAD first; if it fails or is rejected, fall back to Range: 0-0 GET.
-static bool preflight(const std::string& url, const std::string& authBasic, int timeoutSec, PreflightInfo& info) {
+static bool preflight(const std::string& url, const std::string& authorization, int timeoutSec, PreflightInfo& info) {
     info = {};
     auto doRequest = [&](const std::string& method, bool addRange00, int& outCode,
                          ParsedHttpResponse& outParsed) -> bool {
         outCode = 0;
         outParsed = ParsedHttpResponse{};
         std::vector<std::pair<std::string, std::string>> headers;
-        if (!authBasic.empty()) {
-            headers.emplace_back("Authorization", "Basic " + authBasic);
+        if (!authorization.empty()) {
+            headers.emplace_back("Authorization", authorization);
         }
         if (addRange00) {
             headers.emplace_back("Range", "bytes=0-0");
@@ -285,6 +291,7 @@ static bool preflight(const std::string& url, const std::string& authBasic, int 
         HttpTransaction tx;
         std::string reqErr;
         if (!httpRequestBuffered(method, url, headers, opts, tx, reqErr)) {
+            info.error = "Preflight network error: " + reqErr;
             return false;
         }
         outParsed = tx.parsed;
@@ -301,7 +308,9 @@ static bool preflight(const std::string& url, const std::string& authBasic, int 
     if (doRequest("HEAD", false, code, parsed) && code >= 200 && code < 300) {
         info.contentLength = parsed.contentLength;
         info.supportsRanges = parsed.acceptRanges;
-        return info.contentLength > 0;
+        if (info.contentLength > 0) {
+            return true;
+        }
     }
     if (code != 0 && (code < 200 || code >= 300)) {
         logLine("Preflight HEAD returned HTTP " + std::to_string(code));
@@ -316,6 +325,14 @@ static bool preflight(const std::string& url, const std::string& authBasic, int 
     }
     if (!(code == 200 || code == 206)) {
         logLine("Preflight Range GET returned HTTP " + std::to_string(code));
+        info.error = "Preflight HTTP " + std::to_string(code);
+        if (code == 401) {
+            info.error += ": authentication failed; check API_TOKEN or username/password";
+        } else if (code == 403) {
+            info.error += ": access denied; check account permissions and token scopes";
+        } else if (code == 404) {
+            info.error += ": file endpoint not found; check the server URL and rescan the ROM";
+        }
         return false;
     }
     uint64_t crTotal = parsed.hasContentRangeTotal ? parsed.contentRangeTotal : 0;
@@ -323,6 +340,9 @@ static bool preflight(const std::string& url, const std::string& authBasic, int 
         info.contentLength = crTotal;
     } else if (parsed.hasContentLength && parsed.contentLength > 0) {
         info.contentLength = parsed.contentLength;
+    }
+    if (info.contentLength == 0) {
+        info.error = "Preflight response has no usable file size";
     }
     return info.contentLength > 0;
 }
@@ -341,9 +361,9 @@ bool parseLengthAndRangesForTest(const std::string& headers, bool& supportsRange
 
 // Stream a continuous HTTP GET (optionally with Range) and split into FAT32-friendly parts.
 // TODO(manifest/hashes): track expected parts/sizes/hashes to validate resume beyond size-only.
-static bool streamDownload(const std::string& url, const std::string& authBasic, bool useRange, uint64_t startOffset,
-                           uint64_t totalSize, uint64_t partSize, const std::string& tmpDir, Status& status,
-                           const Config& cfg, std::string& err) {
+static bool streamDownload(const std::string& url, const std::string& authorization, bool useRange,
+                           uint64_t startOffset, uint64_t totalSize, uint64_t partSize, const std::string& tmpDir,
+                           Status& status, const Config& cfg, std::string& err) {
     int timeoutSec = cfg.httpTimeoutSeconds > 0 ? cfg.httpTimeoutSeconds : 10;
     if (timeoutSec > 30) {
         timeoutSec = 30;
@@ -470,8 +490,8 @@ static bool streamDownload(const std::string& url, const std::string& authBasic,
     };
 
     std::vector<std::pair<std::string, std::string>> headers;
-    if (!authBasic.empty()) {
-        headers.emplace_back("Authorization", "Basic " + authBasic);
+    if (!authorization.empty()) {
+        headers.emplace_back("Authorization", authorization);
     }
     if (useRange && startOffset > 0) {
         headers.emplace_back("Range", "bytes=" + std::to_string(startOffset) + "-");
@@ -674,10 +694,12 @@ static bool finalizeParts(const std::string& tmpDir, const std::string& finalDir
         return false;
     }
     // Best-effort: set concatenation (archive) attribute so DBI treats this as a packaged title folder.
+#ifdef __SWITCH__
     Result rc = fsdevSetConcatenationFileAttribute(finalDir.c_str());
     if (R_FAILED(rc)) {
         logLine("Warning: failed to set concatenation/archive bit on " + finalDir + " rc=" + std::to_string(rc));
     }
+#endif
     logLine("Finalize complete for " + finalDir);
     return true;
 }
@@ -722,10 +744,8 @@ static std::string sanitizeRelativePath(const std::string& rel) {
 
 // Download a single file (Game-compatible) into FAT32-safe parts. Resumes completed parts; deletes partial fragments.
 static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status, const Config& cfg) {
-    std::string auth;
-    if (!cfg.username.empty() || !cfg.password.empty()) {
-        auth = romm::util::base64Encode(cfg.username + ":" + cfg.password);
-    }
+    std::string auth = authorizationForUrl(cfg, g.downloadUrl);
+    const uint64_t downloadedBeforeFile = status.totalDownloadedBytes.load();
     std::string platformSlug = g.platformSlug.empty() ? "unknown" : g.platformSlug;
     std::string platSafe = safeName(platformSlug);
     std::string romSafe = safeName(!g.id.empty() ? g.id : g.fileId);
@@ -739,6 +759,46 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     // Final outputs live under <downloadDir>/<platform>/<title__id.ext>
     std::string baseDir = cfg.downloadDir + "/" + platSafe + "/" + romFolderName(g);
     ensureDirectory(baseDir);
+    std::string idSuffix = safeName(!g.id.empty() ? g.id : g.fileId);
+    if (idSuffix.size() > 8) {
+        idSuffix = idSuffix.substr(0, 8);
+    }
+    // Build final output path
+    std::string relOut;
+    if (spec && !spec->relativePath.empty()) {
+        relOut = sanitizeRelativePath(spec->relativePath);
+    } else if (!g.fsName.empty()) {
+        relOut = sanitizeRelativePath(g.fsName);
+    } else if (spec) {
+        relOut = sanitizeRelativePath(spec->name);
+    } else {
+        relOut = sanitizeRelativePath(g.title);
+        if (relOut.empty()) {
+            relOut = "rom";
+        }
+        if (!idSuffix.empty()) {
+            relOut += "_" + idSuffix;
+        }
+        relOut += ".nsp";
+    }
+    if (relOut.empty()) {
+        relOut = "rom_" + idSuffix + ".nsp";
+    }
+    std::filesystem::path finalPath = std::filesystem::path(baseDir) / std::filesystem::path(relOut);
+    ensureDirectory(finalPath.parent_path().string());
+    // If the final path already exists and matches expected size, treat as complete.
+    if (spec && spec->sizeBytes > 0) {
+        std::error_code sizeEc;
+        if (std::filesystem::exists(finalPath, sizeEc) && std::filesystem::is_regular_file(finalPath, sizeEc)) {
+            uint64_t existing = static_cast<uint64_t>(std::filesystem::file_size(finalPath, sizeEc));
+            if (!sizeEc && existing == spec->sizeBytes) {
+                logLine("Skipping existing complete file " + finalPath.string());
+                status.totalDownloadedBytes.fetch_add(existing);
+                status.currentDownloadedBytes.store(existing);
+                return true;
+            }
+        }
+    }
     // Temps live under <downloadDir>/temp/<platform>/<romId>/<fileId>/...
     std::string tempRoot = cfg.downloadDir + "/temp/" + platSafe + "/" + romSafe + "/" + fileSafe;
     ensureDirectory(tempRoot);
@@ -766,10 +826,6 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     if (tmpName.size() > 12) {
         tmpName = tmpName.substr(0, 12);
     }
-    std::string idSuffix = safeName(!g.id.empty() ? g.id : g.fileId);
-    if (idSuffix.size() > 8) {
-        idSuffix = idSuffix.substr(0, 8);
-    }
     if (tmpName.empty()) {
         tmpName = idSuffix.empty() ? "rom" : idSuffix;
     }
@@ -785,10 +841,10 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     uint64_t originalSize = g.sizeBytes;
     if (!preflight(g.downloadUrl, auth, cfg.httpTimeoutSeconds, pf)) {
         logLine("Preflight failed for " + g.title + " (HEAD/Range probe). Aborting download.");
-        setDownloadFailureState(status, true, "Preflight failed");
+        setDownloadFailureState(status, true, pf.error);
         // Persist a manifest with failure reason so restart shows the failure.
         Manifest failManifest = buildManifestFor(g, g.sizeBytes, partSizeFor(cfg, g.sizeBytes));
-        failManifest.failureReason = "Preflight failed (HEAD/Range)";
+        failManifest.failureReason = pf.error;
         writeManifestFile(tmpDir + "/manifest.json", failManifest);
         return false;
     } else {
@@ -926,14 +982,25 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
             err = enrichErr;
             return false;
         }
+        if (spec) {
+            auto refreshed = std::find_if(g.files.begin(), g.files.end(),
+                                          [&](const RomFile& file) { return file.id == spec->fileId; });
+            if (refreshed == g.files.end()) {
+                err = "Selected file disappeared during metadata refresh";
+                return false;
+            }
+            g.fileId = refreshed->id;
+            g.fsName = refreshed->name;
+            g.downloadUrl = refreshed->url;
+            g.sizeBytes = refreshed->sizeBytes;
+        }
+        auth = authorizationForUrl(cfg, g.downloadUrl);
         removeDirRecursive(tmpDir);
         ensureDirectory(tmpDir);
-        manifest = buildManifestFor(g, g.sizeBytes, partSizeFor(cfg, g.sizeBytes));
-        writeManifestFile(manifestPath, manifest);
         haveBytes = 0;
         creditedExisting = 0;
         status.currentDownloadedBytes.store(0);
-        status.totalDownloadedBytes.store(0);
+        status.totalDownloadedBytes.store(downloadedBeforeFile);
         status.currentDownloadSize.store(g.sizeBytes);
         {
             std::lock_guard<std::mutex> lock(status.mutex);
@@ -941,22 +1008,30 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         }
         if (!preflight(g.downloadUrl, auth, cfg.httpTimeoutSeconds, pf)) {
             logLine("Preflight after refresh failed");
-            err = "Preflight after refresh failed";
+            err = pf.error;
             return false;
         }
         logLine("Refresh succeeded; new URL=" + g.downloadUrl + " len=" + std::to_string(pf.contentLength));
-        totalSize = pf.contentLength ? pf.contentLength : g.sizeBytes;
+        const uint64_t refreshedSize = pf.contentLength ? pf.contentLength : g.sizeBytes;
+        const uint64_t previousTotal = status.totalDownloadBytes.load();
+        status.totalDownloadBytes.store((previousTotal >= totalSize ? previousTotal - totalSize : 0) + refreshedSize);
+        totalSize = refreshedSize;
+        g.sizeBytes = totalSize;
+        partSize = partSizeFor(cfg, totalSize);
+        manifest = buildManifestFor(g, totalSize, partSize);
+        writeManifestFile(manifestPath, manifest);
         status.currentDownloadSize.store(totalSize);
         return true;
     };
     // If preflight returned an implausibly tiny length (e.g., HTML error page), try one refresh up front.
-    if (pf.contentLength > 0 && pf.contentLength < kTinyContentThreshold) {
+    if (pf.contentLength > 0 && pf.contentLength < kTinyContentThreshold && pf.contentLength != originalSize) {
         logLine("Tiny Content-Length (" + std::to_string(pf.contentLength) + " bytes) for " + g.title +
                 "; attempting metadata refresh");
         if (refreshMetadata()) {
             totalSize = status.currentDownloadSize.load();
         } else {
-            err = "Server returned tiny Content-Length (" + std::to_string(pf.contentLength) + " bytes)";
+            err = "Server returned unexpected Content-Length (" + std::to_string(pf.contentLength) + " bytes)";
+            setDownloadFailureState(status, true, err);
             return false;
         }
     }
@@ -1039,11 +1114,9 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
                 }
                 haveBytes = std::min<uint64_t>(newHave, totalSize);
                 status.currentDownloadedBytes.store(haveBytes);
-                // Keep overall in sync with on-disk bytes after a retry: do not let overall drop below haveBytes.
-                uint64_t curTotal = status.totalDownloadedBytes.load();
-                if (curTotal < haveBytes) {
-                    status.totalDownloadedBytes.store(haveBytes);
-                }
+                // The overall count includes previously completed bundle files.
+                status.totalDownloadedBytes.store(downloadedBeforeFile + haveBytes);
+                creditedExisting = haveBytes;
             }
         }
     }
@@ -1054,42 +1127,6 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         return false;
     }
 
-    // Build final output path
-    std::string relOut;
-    if (spec && !spec->relativePath.empty()) {
-        relOut = sanitizeRelativePath(spec->relativePath);
-    } else if (!g.fsName.empty()) {
-        relOut = sanitizeRelativePath(g.fsName);
-    } else if (spec) {
-        relOut = sanitizeRelativePath(spec->name);
-    } else {
-        relOut = sanitizeRelativePath(g.title);
-        if (relOut.empty()) {
-            relOut = "rom";
-        }
-        if (!idSuffix.empty()) {
-            relOut += "_" + idSuffix;
-        }
-        relOut += ".nsp";
-    }
-    if (relOut.empty()) {
-        relOut = "rom_" + idSuffix + ".nsp";
-    }
-    std::filesystem::path finalPath = std::filesystem::path(baseDir) / std::filesystem::path(relOut);
-    ensureDirectory(finalPath.parent_path().string());
-    // If the final path already exists and matches expected size, treat as complete.
-    if (spec && spec->sizeBytes > 0) {
-        std::error_code sizeEc;
-        if (std::filesystem::exists(finalPath, sizeEc) && std::filesystem::is_regular_file(finalPath, sizeEc)) {
-            uint64_t existing = static_cast<uint64_t>(std::filesystem::file_size(finalPath, sizeEc));
-            if (!sizeEc && existing == spec->sizeBytes) {
-                logLine("Skipping existing complete file " + finalPath.string());
-                status.totalDownloadedBytes.fetch_add(existing);
-                status.currentDownloadedBytes.store(existing);
-                return true;
-            }
-        }
-    }
     // Avoid overwriting an existing file/dir by disambiguating if path already exists.
     std::error_code finalEc;
     if (std::filesystem::exists(finalPath, finalEc)) {

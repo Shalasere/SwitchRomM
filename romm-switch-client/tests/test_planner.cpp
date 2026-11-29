@@ -1,0 +1,67 @@
+#include "catch.hpp"
+#include "romm/planner.hpp"
+
+namespace {
+romm::RomFile file(const std::string& id, const std::string& name, uint64_t size, const std::string& path = "",
+                   const std::string& category = "game") {
+    romm::RomFile f;
+    f.id = id;
+    f.name = name;
+    f.path = path;
+    f.sizeBytes = size;
+    f.url = "https://romm.example/file/" + id;
+    f.category = category;
+    return f;
+}
+} // namespace
+
+TEST_CASE("Bundle planner keeps root cue and tracks together and totals all bytes") {
+    romm::Game game;
+    game.files = {file("1", "game.cue", 100, "game.cue"), file("2", "track.bin", 5000, "track.bin"),
+                  file("3", "readme.txt", 50, "readme.txt")};
+    const auto plan = romm::buildBundleFromGame(game, romm::defaultPlatformPrefs());
+    REQUIRE(plan.files.size() == 2);
+    REQUIRE(plan.totalSize() == 5100);
+    REQUIRE(plan.files[0].fileId == "1");
+    REQUIRE(plan.files[1].relativePath == "track.bin");
+}
+
+TEST_CASE("Bundle planner selects the best directory and penalizes avoided bundles") {
+    romm::Game game;
+    game.platformSlug = "psx";
+    game.files = {file("1", "game.cue", 100, "good/game.cue"), file("2", "track.bin", 5000, "good/track.bin"),
+                  file("3", "demo.cue", 9000, "demo/demo.cue")};
+    auto prefs = romm::defaultPlatformPrefs();
+    prefs.bySlug["psx"].avoidNameTokens = {"demo"};
+    const auto plan = romm::buildBundleFromGame(game, prefs);
+    REQUIRE(plan.files.size() == 2);
+    REQUIRE(plan.totalSize() == 5100);
+}
+
+TEST_CASE("Single file preference still respects avoided names") {
+    romm::Game game;
+    game.platformSlug = "switch";
+    game.files = {file("1", "demo.xci", 9000), file("2", "game.nsp", 5000)};
+    auto prefs = romm::defaultPlatformPrefs();
+    prefs.bySlug["switch"].avoidNameTokens = {"demo"};
+    const auto plan = romm::buildBundleFromGame(game, prefs);
+    REQUIRE(plan.files.size() == 1);
+    REQUIRE(plan.files[0].fileId == "2");
+}
+
+TEST_CASE("Non-game files do not become fallback downloads") {
+    romm::Game game;
+    game.files = {file("1", "patch.nsp", 100, "", "update")};
+    game.downloadUrl = game.files[0].url;
+    REQUIRE(romm::buildBundleFromGame(game, romm::defaultPlatformPrefs()).files.empty());
+}
+
+TEST_CASE("All files mode retains multiple discs and ignores documentation") {
+    romm::Game game;
+    game.files = {file("1", "disc1.chd", 100), file("2", "disc2.chd", 200), file("3", "readme.txt", 10)};
+    auto prefs = romm::defaultPlatformPrefs();
+    prefs.defaultMode = "all_files";
+    const auto plan = romm::buildBundleFromGame(game, prefs);
+    REQUIRE(plan.files.size() == 2);
+    REQUIRE(plan.totalSize() == 300);
+}

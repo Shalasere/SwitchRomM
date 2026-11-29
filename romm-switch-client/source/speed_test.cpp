@@ -1,3 +1,4 @@
+#include "romm/auth.hpp"
 #include "romm/speed_test.hpp"
 #include "romm/config.hpp"
 #include "romm/status.hpp"
@@ -10,15 +11,15 @@
 namespace romm {
 
 // Measure throughput by downloading up to testBytes (discarded) and return MB/s.
-static bool measureSpeed(const std::string& url, const std::string& authBasic, int timeoutSec, uint64_t testBytes,
+static bool measureSpeed(const std::string& url, const std::string& authorization, int timeoutSec, uint64_t testBytes,
                          double& mbpsOut, std::string& err) {
     mbpsOut = 0.0;
     err.clear();
     romm::logLine("SpeedTest: target=" + url + " bytes=" + std::to_string(testBytes));
     std::vector<std::pair<std::string, std::string>> headers;
     headers.emplace_back("Accept", "*/*");
-    if (!authBasic.empty()) {
-        headers.emplace_back("Authorization", "Basic " + authBasic);
+    if (!authorization.empty()) {
+        headers.emplace_back("Authorization", authorization);
     }
     if (testBytes > 0) {
         headers.emplace_back("Range", "bytes=0-" + std::to_string(testBytes - 1));
@@ -70,10 +71,7 @@ bool runSpeedTest(const Config& cfg, Status& status, uint64_t testBytes, std::st
         outError = "No speed test URL set";
         return false;
     }
-    std::string auth;
-    if (!cfg.username.empty() || !cfg.password.empty()) {
-        auth = romm::util::base64Encode(cfg.username + ":" + cfg.password);
-    }
+    const std::string auth = authorizationForUrl(cfg, cfg.speedTestUrl);
     double mbps = 0.0;
     if (!measureSpeed(cfg.speedTestUrl, auth, cfg.httpTimeoutSeconds, testBytes, mbps, outError)) {
         return false;

@@ -1,15 +1,22 @@
+#include "romm/auth.hpp"
 #include "romm/api.hpp"
+#include "romm/status.hpp"
 #include "romm/logger.hpp"
 #include "romm/util.hpp"
 #include "romm/raii.hpp"
 #include "romm/http_common.hpp"
 #include "mini/json.hpp"
-// TODO(http): centralize HTTP client with structured errors/timeouts and optional token auth.
+// HTTP transport is shared with downloads and cover fetches.
 
-#ifndef UNIT_TEST
+#ifdef __SWITCH__
 #include <switch.h>
 #else
-#include "switch_stubs.hpp"
+#include <chrono>
+#include <thread>
+
+static void svcSleepThread(int64_t ns) {
+    std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
+}
 #endif
 #include <string>
 #include <vector>
@@ -468,7 +475,7 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
 
 // Simple retry wrapper for JSON GET requests.
 // Retries on transport errors/timeouts and retryable HTTP statuses (408/425/429/5xx).
-static bool httpGetJsonWithRetry(const std::string& url, const std::string& authBasic, int timeoutSec,
+static bool httpGetJsonWithRetry(const std::string& url, const std::string& authorization, int timeoutSec,
                                  HttpResponse& resp, std::string& err) {
     const int maxAttempts = 3;
     std::string lastErr;
@@ -476,8 +483,8 @@ static bool httpGetJsonWithRetry(const std::string& url, const std::string& auth
 
     std::vector<std::pair<std::string, std::string>> headers;
     headers.emplace_back("Accept", "application/json");
-    if (!authBasic.empty()) {
-        headers.emplace_back("Authorization", "Basic " + authBasic);
+    if (!authorization.empty()) {
+        headers.emplace_back("Authorization", authorization);
     }
 
     for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
@@ -544,7 +551,7 @@ static std::string previewText(const std::string& s, size_t maxlen = 64) {
     return s.substr(0, maxlen) + "...";
 }
 
-static bool parsePlatforms(const std::string& body, Status& status, std::string& err) {
+static bool parsePlatforms(const std::string& body, std::vector<Platform>& platforms, std::string& err) {
     mini::Array arr;
     mini::Object obj;
     if (!mini::parse(body, arr)) {
@@ -562,7 +569,7 @@ static bool parsePlatforms(const std::string& body, Status& status, std::string&
         }
     }
 
-    status.platforms.clear();
+    platforms.clear();
     for (auto& v : arr) {
         if (v.type != mini::Value::Type::Object) {
             continue;
@@ -585,11 +592,10 @@ static bool parsePlatforms(const std::string& body, Status& status, std::string&
         }
 
         if (!p.id.empty()) {
-            status.platforms.push_back(p);
+            platforms.push_back(p);
         }
     }
 
-    status.platformsReady = true;
     return true;
 }
 
@@ -787,7 +793,7 @@ bool parseGamesTest(const std::string& body, const std::string& platformId, cons
 
 bool parsePlatformsTest(const std::string& body, std::vector<Platform>& outPlatforms, std::string& err) {
     Status st;
-    bool ok = parsePlatforms(body, st, err);
+    bool ok = parsePlatforms(body, st.platforms, err);
     outPlatforms = st.platforms;
     return ok;
 }
@@ -796,13 +802,6 @@ bool parseIdentifiersDigestTest(const std::string& body, std::string& outDigest,
     return parseIdentifiersDigestBody(body, outDigest, err);
 }
 #endif
-
-static std::string buildBasicAuth(const Config& cfg) {
-    if (cfg.username.empty() && cfg.password.empty()) {
-        return {};
-    }
-    return romm::util::base64Encode(cfg.username + ":" + cfg.password);
-}
 
 static std::string buildPlatformRomsQuery(const std::string& serverUrl, const std::string& platformId, size_t limit,
                                           size_t offset) {
@@ -824,8 +823,8 @@ bool fetchPlatformsIdentifiersDigest(const Config& cfg, std::string& outDigest, 
     outDigest.clear();
     HttpResponse resp;
     std::string err;
-    if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms/identifiers", buildBasicAuth(cfg), cfg.httpTimeoutSeconds,
-                              resp, err)) {
+    if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms/identifiers", authorizationHeader(cfg),
+                              cfg.httpTimeoutSeconds, resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
@@ -852,7 +851,7 @@ bool fetchRomsIdentifiersDigest(const Config& cfg, const std::string& platformId
         cfg.serverUrl + "/api/roms/identifiers?platform_ids=" + encodedPlatformId + "&platform_id=" + encodedPlatformId;
     HttpResponse resp;
     std::string err;
-    if (!httpGetJsonWithRetry(url, buildBasicAuth(cfg), cfg.httpTimeoutSeconds, resp, err)) {
+    if (!httpGetJsonWithRetry(url, authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
@@ -864,47 +863,37 @@ bool fetchRomsIdentifiersDigest(const Config& cfg, const std::string& platformId
     return true;
 }
 
-bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, ErrorInfo* outInfo) {
+bool fetchPlatformList(const Config& cfg, std::vector<Platform>& outPlatforms, std::string& outError,
+                       ErrorInfo* outInfo) {
     if (outInfo) {
         *outInfo = ErrorInfo{};
     }
-    static std::string sLastPlatformsDigest;
-    if (!status.platforms.empty()) {
-        std::string digest;
-        std::string probeErr;
-        if (fetchPlatformsIdentifiersDigest(cfg, digest, probeErr, nullptr) && !digest.empty() &&
-            digest == sLastPlatformsDigest) {
-            outError.clear();
-            logLine("API: platforms unchanged via identifiers probe; reusing in-memory list");
-            return true;
-        }
-    }
-
     HttpResponse resp;
     std::string err;
-    std::string url = cfg.serverUrl + "/api/platforms";
-
-    if (!httpGetJsonWithRetry(url, buildBasicAuth(cfg), cfg.httpTimeoutSeconds, resp, err)) {
+    if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms", authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp,
+                              err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
-
-    if (!parsePlatforms(resp.body, status, err)) {
+    std::vector<Platform> platforms;
+    if (!parsePlatforms(resp.body, platforms, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Parse);
         return false;
     }
+    outPlatforms = std::move(platforms);
+    outError.clear();
+    return true;
+}
 
-    std::string digest;
-    if (parseIdentifiersDigestBody(resp.body, digest, err) && !digest.empty()) {
-        sLastPlatformsDigest = digest;
-    } else {
-        std::string probeErr;
-        if (fetchPlatformsIdentifiersDigest(cfg, digest, probeErr, nullptr) && !digest.empty()) {
-            sLastPlatformsDigest = digest;
-        }
+// Compatibility adapter for callers still using the application Status model.
+bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, ErrorInfo* outInfo) {
+    std::vector<Platform> platforms;
+    if (!fetchPlatformList(cfg, platforms, outError, outInfo)) {
+        return false;
     }
-
-    logLine("API: fetched platforms (" + std::to_string(status.platforms.size()) + ")");
+    std::lock_guard<std::mutex> lock(status.mutex);
+    status.platforms = std::move(platforms);
+    status.platformsReady = true;
     return true;
 }
 
@@ -926,7 +915,7 @@ bool fetchGamesPageForPlatform(const Config& cfg, const std::string& platformId,
     std::string err;
     std::string url = buildPlatformRomsQuery(cfg.serverUrl, platformId, limit, offset);
 
-    if (!httpGetJsonWithRetry(url, buildBasicAuth(cfg), cfg.httpTimeoutSeconds, resp, err)) {
+    if (!httpGetJsonWithRetry(url, authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
@@ -993,7 +982,7 @@ bool searchGamesRemote(const Config& cfg, const std::string& platformId, const s
 
     HttpResponse resp;
     std::string err;
-    if (!httpGetJsonWithRetry(url.str(), buildBasicAuth(cfg), cfg.httpTimeoutSeconds, resp, err)) {
+    if (!httpGetJsonWithRetry(url.str(), authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
@@ -1009,31 +998,10 @@ bool searchGamesRemote(const Config& cfg, const std::string& platformId, const s
     return true;
 }
 
-bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) {
-        *outInfo = ErrorInfo{};
-    }
-    if (g.id.empty()) {
-        setApiError(outError, outInfo, "Game missing id; cannot fetch files.", ErrorCategory::Data);
-        return false;
-    }
-
-    std::string auth;
-    if (!cfg.username.empty() || !cfg.password.empty()) {
-        auth = romm::util::base64Encode(cfg.username + ":" + cfg.password);
-    }
-
-    HttpResponse resp;
-    std::string err;
-    std::string url = cfg.serverUrl + "/api/roms/" + g.id;
-
-    if (!httpGetJsonWithRetry(url, auth, cfg.httpTimeoutSeconds, resp, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
-        return false;
-    }
-
+static bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g, std::string& outError,
+                             ErrorInfo* outInfo) {
     mini::Object obj;
-    if (!mini::parse(resp.body, obj)) {
+    if (!mini::parse(body, obj)) {
         setApiError(outError, outInfo, "Failed to parse DetailedRom JSON", ErrorCategory::Parse);
         return false;
     }
@@ -1096,7 +1064,6 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     std::string bestName;
     std::string bestId;
     std::string bestDownloadUrl;
-    int fileCount = 0;
 
     auto stripLeadingSlash = [](std::string s) {
         while (!s.empty() && s.front() == '/') {
@@ -1110,7 +1077,6 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
             continue;
         }
         const auto& fo = f.object;
-        ++fileCount;
 
         std::string fname;
         if (auto n = fo.find("file_name"); n != fo.end() && n->second.type == mini::Value::Type::String) {
@@ -1160,7 +1126,8 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
         }
         std::string finalUrl = absolutizeUrl(downloadUrlField);
         if (finalUrl.empty() && !fid.empty() && !fname.empty()) {
-            finalUrl = cfg.serverUrl + "/api/romsfiles/" + fid + "/content/" + romm::util::urlEncode(fname);
+            finalUrl = absolutizeUrl("/api/roms/" + romm::util::urlEncode(fid) + "/files/content/" +
+                                     romm::util::urlEncode(fname));
         }
 
         if (fname.empty() || fid.empty() || fsize == 0 || finalUrl.empty()) {
@@ -1225,21 +1192,47 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     return true;
 }
 
+bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo) {
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
+    if (g.id.empty()) {
+        setApiError(outError, outInfo, "Game missing id; cannot fetch files.", ErrorCategory::Data);
+        return false;
+    }
+
+    const std::string auth = authorizationHeader(cfg);
+
+    HttpResponse resp;
+    std::string err;
+    std::string url = cfg.serverUrl + "/api/roms/" + g.id;
+
+    if (!httpGetJsonWithRetry(url, auth, cfg.httpTimeoutSeconds, resp, err)) {
+        setApiError(outError, outInfo, err, ErrorCategory::Network);
+        return false;
+    }
+
+    return parseDetailedRom(cfg, resp.body, g, outError, outInfo);
+}
+
+#ifdef UNIT_TEST
+bool parseDetailedRomTest(const Config& cfg, const std::string& body, Game& g, std::string& err) {
+    return parseDetailedRom(cfg, body, g, err, nullptr);
+}
+#endif
+
 bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData, std::string& outError,
                  ErrorInfo* outInfo) {
     if (outInfo) {
         *outInfo = ErrorInfo{};
     }
-    std::string auth;
-    if (!cfg.username.empty() || !cfg.password.empty()) {
-        auth = romm::util::base64Encode(cfg.username + ":" + cfg.password);
-    }
+    const std::string auth = authorizationForUrl(cfg, url);
     HttpResponse resp;
     std::string err;
     std::vector<std::pair<std::string, std::string>> headers;
     headers.emplace_back("Accept", "*/*");
     if (!auth.empty()) {
-        headers.emplace_back("Authorization", "Basic " + auth);
+        headers.emplace_back("Authorization", auth);
     }
     if (!httpRequest("GET", url, headers, cfg.httpTimeoutSeconds, resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);

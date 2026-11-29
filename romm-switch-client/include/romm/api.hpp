@@ -2,11 +2,12 @@
 
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
-#include "romm/status.hpp"
+#include "romm/models.hpp"
 #include <string>
 #include <functional>
 
 namespace romm {
+struct Status;
 
 struct HttpResponse {
     int statusCode = 0;
@@ -25,6 +26,8 @@ struct GamesPage {
 };
 
 // HTTP/JSON API client (http only; no redirects/chunked streaming).
+bool fetchPlatformList(const Config& cfg, std::vector<Platform>& outPlatforms, std::string& outError,
+                       ErrorInfo* outInfo = nullptr);
 bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, ErrorInfo* outInfo = nullptr);
 bool fetchGamesForPlatform(const Config& cfg, const std::string& platformId, Status& status, std::string& outError,
                            ErrorInfo* outInfo = nullptr);

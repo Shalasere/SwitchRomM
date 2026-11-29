@@ -5,7 +5,7 @@
 ## Keys (with defaults)
 - `SERVER_URL` (required): Base RomM URL. **Supports `http://` and `https://`.** Example: `https://192.168.1.10:8080`.
 - `USERNAME`, `PASSWORD`: Basic auth credentials. Leave empty if your server does not require them.
-- `API_TOKEN`: Reserved for future token support (unused today).
+- `API_TOKEN`: RomM bearer token (OAuth access token or Client API Token on servers supporting them). Takes precedence over `USERNAME`/`PASSWORD`. Set the raw token without the `Bearer` prefix. Credentials are sent only to the configured server origin (same scheme, host and port), including downloads, covers and speed tests. External signed download URLs are requested without RomM credentials.
 - `PLATFORM` (optional): Platform slug to list; leave empty to browse/select in the UI.
 - `DOWNLOAD_DIR` (`sdmc:/romm_cache`): SD base cache. Platform/ROM subfolders are created automatically; temps under `<DOWNLOAD_DIR>/temp/`.
 - `HTTP_TIMEOUT_SECONDS` (`30`): HTTP send/recv timeout.
@@ -23,3 +23,4 @@
 - Temps: `<DOWNLOAD_DIR>/temp/<safe-12>.tmp/*.part` and `manifest.json` (safe to delete after failures/stops).
 - Log: `sdmc:/switch/romm_switch_client/log.txt`.
 - Queue snapshot: `sdmc:/switch/romm_switch_client/queue_state.json` (pending/running queue items restored on restart; completed items are skipped).
+

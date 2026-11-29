@@ -13,3 +13,10 @@ romm-switch-client/logs/
 *.elf
 *.map
 SwitchRomM.code-workspace
+
+# Keep the RomFS input directory available on a fresh checkout.
+!romm-switch-client/romfs/
+romm-switch-client/romfs/*
+!romm-switch-client/romfs/.gitkeep
+romm-switch-client/tests/host_download
+romm-switch-client/tests/live_server
