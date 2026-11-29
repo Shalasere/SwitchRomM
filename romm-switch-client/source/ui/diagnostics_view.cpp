@@ -79,9 +79,6 @@ void drawDiagnosticsView(const FrameContext& frame, ViewChrome& chrome) {
     out.line(std::string(errorCategoryLabel(snap.lastErrorInfo.category)) + " / " +
              errorCodeLabel(snap.lastErrorInfo.code));
     out.line(fitText(snap.lastError.empty() ? "(none)" : snap.lastError, 64));
-
-    drawText(frame.renderer, panel.x + 16, panel.y + panel.h - 52, "A=export summary to log  B=back  R=refresh probe",
-             kWhite);
 }
 
 } // namespace romm::ui

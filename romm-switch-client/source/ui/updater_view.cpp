@@ -75,8 +75,6 @@ void drawUpdaterView(const FrameContext& frame, ViewChrome& chrome) {
     } else if (snap.updateDownloadInFlight) {
         line("Downloading update...", kWarnColor);
     }
-
-    drawText(renderer, x, panel.y + panel.h - 52, "A=check updates  X=download update  B=back  Plus=exit", kWhite);
 }
 
 } // namespace romm::ui
