@@ -1,95 +1,79 @@
+# Host-side tests. Needs a host C++17 compiler, make, pkg-config and libcurl development files;
+# no Switch libraries.
+#
+#   make && ./romm_tests        Catch2 unit tests against the app's own sources
+#   make integration            downloads against a local fixture server
+#   make integration-pairing    device pairing against a fixture server
+
 CXX ?= g++
-CXX_OK := $(shell which $(CXX) 2>/dev/null)
-ifeq ($(CXX_OK),)
-# Fallback to clang++ if g++ is missing
+ifeq ($(shell which $(CXX) 2>/dev/null),)
 CXX := clang++
-CXX_OK := $(shell which $(CXX) 2>/dev/null)
 endif
-ifeq ($(CXX_OK),)
-# Build can still proceed if the user sets CXX manually on the command line.
-$(warning No host C++ compiler found in PATH. Set CXX=/path/to/compiler or install g++/clang++ (e.g., pacman -S mingw-w64-x86_64-gcc on MSYS2))
-endif
-CXXFLAGS ?= -std=c++17 -Wall -Wextra -I../include -I../tests/include -DUNIT_TEST
+
+CURL_CFLAGS := $(shell pkg-config --cflags libcurl)
+CURL_LIBS := $(shell pkg-config --libs libcurl)
+
+# The language level, warnings and include paths are required; CXXFLAGS (optimisation, sanitizers)
+# can be overridden without losing them. UNIT_TEST only exposes extra test entry points.
+CXXFLAGS ?= -O1 -g
+TEST_CPPFLAGS := -I../include -Iinclude -DUNIT_TEST $(CURL_CFLAGS)
+TEST_CXXFLAGS := -std=c++17 -Wall -Wextra -pthread $(CXXFLAGS)
+
+# App sources under test: the same files the Switch build compiles.
+APP_SOURCES := api.cpp api_json.cpp account.cpp account_store.cpp pairing.cpp server_url.cpp planner.cpp \
+               platform_prefs.cpp config.cpp filesystem.cpp manifest.cpp http_common.cpp http_headers.cpp \
+               update.cpp self_update.cpp queue_store.cpp cover_loader.cpp download_storage.cpp \
+               download_transfer.cpp downloader.cpp speed_test.cpp text.cpp stb_image_impl.cpp
+TEST_SOURCES := $(wildcard test_*.cpp) logger_stub.cpp
 
 TARGET := romm_tests
-SOURCES := ../source/api.cpp \
-           ../source/api_json.cpp \
-           ../source/account.cpp \
-           ../source/account_store.cpp \
-           ../source/pairing.cpp \
-           ../source/server_url.cpp \
-           ../source/planner.cpp \
-           ../source/platform_prefs.cpp \
-           ../source/config.cpp \
-           ../source/filesystem.cpp \
-           ../source/manifest.cpp \
-           ../source/http_common.cpp \
-           ../source/http_headers.cpp \
-           ../source/update.cpp \
-           ../source/self_update.cpp \
-           ../source/queue_store.cpp \
-           ../source/cover_loader.cpp \
-           ../source/download_storage.cpp \
-           ../source/text.cpp \
-           ../source/stb_image_impl.cpp \
-           ../tests/downloader_stubs.cpp \
-           test_api.cpp \
-           test_auth.cpp \
-           test_pairing.cpp \
-           test_planner.cpp \
-           test_filesystem.cpp \
-           test_json.cpp \
-           test_api_http.cpp \
-           test_api_catch.cpp \
-           test_downloader_plan.cpp \
-           test_status_queue.cpp \
-           test_config.cpp \
-           test_thread_safety.cpp \
-           test_config_env.cpp \
-           test_errors.cpp \
-           test_config_sample.cpp \
-           test_manifest.cpp \
-           test_cover_loader.cpp \
-           test_queue_policy.cpp \
-           test_manifest_scan.cpp \
-           test_worker_reap.cpp \
-           test_queue_store.cpp \
-           test_update.cpp \
-           test_self_update.cpp \
-           test_text.cpp \
-           logger_stub.cpp
+OBJDIR := build
+OBJS := $(APP_SOURCES:%.cpp=$(OBJDIR)/app/%.o) $(TEST_SOURCES:%.cpp=$(OBJDIR)/test/%.o)
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES) $(wildcard ../include/romm/*.hpp) $(wildcard include/*.hpp)
-	$(CXX) $(CXXFLAGS) -o $@ $(SOURCES)
+$(TARGET): $(OBJS)
+	$(CXX) $(TEST_CXXFLAGS) -o $@ $^ $(CURL_LIBS)
 
-.PHONY: clean
+# Objects rebuild when any header they include changes (-MMD -MP dependency files).
+$(OBJDIR)/app/%.o: ../source/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(TEST_CPPFLAGS) $(TEST_CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(OBJDIR)/test/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(TEST_CPPFLAGS) $(TEST_CXXFLAGS) -MMD -MP -c $< -o $@
+
+-include $(OBJS:.o=.d)
+
+.PHONY: all clean integration integration-pairing
 clean:
-	rm -f $(TARGET)
+	rm -rf $(OBJDIR) $(TARGET) host_download host_pairing live_server
 
-# Real host HTTP/download path: no UNIT_TEST define and no downloader stubs.
-HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/server_url.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
-                ../source/filesystem.cpp ../source/manifest.cpp ../source/http_common.cpp ../source/http_headers.cpp \
-                ../source/downloader.cpp ../source/download_storage.cpp ../source/download_transfer.cpp ../source/queue_store.cpp ../source/speed_test.cpp \
-                host_download.cpp logger_stub.cpp
-HOST_HEADERS := $(wildcard ../include/romm/*.hpp)
+# Real download path against the fixture server: no UNIT_TEST define.
+HOST_FLAGS := -std=c++17 -Wall -Wextra -pthread -I../include $(CURL_CFLAGS)
+HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/server_url.cpp ../source/planner.cpp \
+                ../source/platform_prefs.cpp ../source/filesystem.cpp ../source/manifest.cpp \
+                ../source/http_common.cpp ../source/http_headers.cpp ../source/downloader.cpp \
+                ../source/download_storage.cpp ../source/download_transfer.cpp ../source/queue_store.cpp \
+                ../source/speed_test.cpp host_download.cpp logger_stub.cpp
+HOST_HEADERS := $(wildcard ../include/romm/*.hpp ../include/romm/*/*.hpp ../include/mini/*.hpp)
 host_download: $(HOST_SOURCES) $(HOST_HEADERS)
-	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(HOST_SOURCES) $(shell pkg-config --libs libcurl)
+	$(CXX) $(HOST_FLAGS) -o $@ $(HOST_SOURCES) $(CURL_LIBS)
 
-.PHONY: integration
 integration: host_download
 	python3 integration_download.py ./host_download
 
 # Explicit opt-in: this target builds the harness but never contacts a server.
 live_server: $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(HOST_HEADERS)
-	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(shell pkg-config --libs libcurl)
+	$(CXX) $(HOST_FLAGS) -o $@ $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp \
+		$(CURL_LIBS)
 
 PAIRING_SOURCES := ../source/account.cpp ../source/account_store.cpp ../source/pairing.cpp ../source/server_url.cpp \
-                   ../source/api.cpp ../source/api_json.cpp ../source/http_common.cpp ../source/http_headers.cpp host_pairing.cpp logger_stub.cpp
+                   ../source/api.cpp ../source/api_json.cpp ../source/http_common.cpp ../source/http_headers.cpp \
+                   host_pairing.cpp logger_stub.cpp
 host_pairing: $(PAIRING_SOURCES) $(HOST_HEADERS)
-	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(PAIRING_SOURCES) $(shell pkg-config --libs libcurl)
+	$(CXX) $(HOST_FLAGS) -o $@ $(PAIRING_SOURCES) $(CURL_LIBS)
 
-.PHONY: integration-pairing
 integration-pairing: host_pairing
 	python3 integration_pairing.py ./host_pairing

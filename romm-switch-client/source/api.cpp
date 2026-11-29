@@ -37,7 +37,6 @@ constexpr size_t kDefaultRemoteSearchLimit = 250;
 
 constexpr size_t kMaxBufferedResponseBytes = 32 * 1024 * 1024;
 
-#ifndef UNIT_TEST
 // Low-level HTTP request: no JSON assumptions.
 // Returns true if we got *any* HTTP response (even 4xx/5xx).
 // resp.statusCode will be 0 on protocol/parse failure.
@@ -68,88 +67,6 @@ bool httpRequest(const std::string& method, const std::string& url,
     resp.body = std::move(tx.body);
     return true;
 }
-
-#else
-// Stubbed httpRequest for UNIT_TEST builds (network not exercised).
-bool httpRequest(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&, int,
-                 HttpResponse&, std::string& err, std::atomic<bool>* = nullptr, ErrorInfo* = nullptr) {
-    err = "httpRequest not available in UNIT_TEST build";
-    return false;
-}
-
-// Test helper: simulate streaming from a raw HTTP response string.
-bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
-                           const std::function<bool(const char*, size_t)>& sink, std::string& err) {
-    resp = HttpResponse{};
-    auto hdrEnd = rawResponse.find("\r\n\r\n");
-    if (hdrEnd == std::string::npos) {
-        err = "Malformed response";
-        return false;
-    }
-    std::string headerBlock = rawResponse.substr(0, hdrEnd);
-    std::string body = rawResponse.substr(hdrEnd + 4);
-
-    auto firstCrLf = headerBlock.find("\r\n");
-    if (firstCrLf == std::string::npos) {
-        err = "Malformed status line";
-        return false;
-    }
-    resp.headersRaw = headerBlock.substr(firstCrLf + 2);
-    std::string statusLine = headerBlock.substr(0, firstCrLf);
-    if (!statusLine.empty() && statusLine.back() == '\r') {
-        statusLine.pop_back();
-    }
-    std::istringstream sl(statusLine);
-    std::string httpVer;
-    sl >> httpVer >> resp.statusCode;
-    std::getline(sl, resp.statusText);
-    if (!resp.statusText.empty() && resp.statusText.front() == ' ') {
-        resp.statusText.erase(resp.statusText.begin());
-    }
-
-    // Parse headers: reject chunked, track content-length for short-read detection.
-    uint64_t contentLength = 0;
-    std::istringstream hs(headerBlock.substr(firstCrLf + 2));
-    std::string line;
-    while (std::getline(hs, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        auto colon = line.find(':');
-        if (colon == std::string::npos) {
-            continue;
-        }
-        std::string key = line.substr(0, colon);
-        std::string val = line.substr(colon + 1);
-        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) {
-            val.erase(val.begin());
-        }
-        std::string keyLower = key;
-        for (auto& c : keyLower) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        if (keyLower == "transfer-encoding" && val.find("chunked") != std::string::npos) {
-            err = "Chunked not supported in mock";
-            return false;
-        } else if (keyLower == "content-length") {
-            contentLength = static_cast<uint64_t>(std::strtoull(val.c_str(), nullptr, 10));
-        }
-    }
-
-    if (!body.empty()) {
-        if (!sink(body.data(), body.size())) {
-            err = "Sink aborted";
-            return false;
-        }
-        // Only enforce short-read if a body was present; header-only mocks (preflight) are allowed.
-        if (contentLength > 0 && body.size() < contentLength) {
-            err = "Short read";
-            return false;
-        }
-    }
-    return true;
-}
-#endif
 
 static std::string buildHttpFailure(const HttpResponse& resp) {
     std::string err =

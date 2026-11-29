@@ -5,6 +5,7 @@ romm-switch-client/config.json
 romm-switch-client/.env
 romm-switch-client/targetlog.txt
 romm-switch-client/tests/romm_tests
+romm-switch-client/tests/build/
 romm-switch-client/tests/romm_tests.exe
 romm-switch-client/logs/
 *.nro

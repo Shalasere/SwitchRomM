@@ -63,31 +63,6 @@ TEST_CASE("urlEncode handles safe and unsafe chars") {
     REQUIRE(romm::util::urlEncode("a+b/c") == "a%2Bb%2Fc");
 }
 
-TEST_CASE("httpRequestStreamMock streams without buffering") {
-    // Simulate a response where headers and part of the body arrive together,
-    // then additional body chunks follow.
-    std::string raw = "HTTP/1.1 200 OK\r\n"
-                      "Content-Length: 15\r\n"
-                      "\r\n"
-                      "hello world 123";
-
-    romm::HttpResponse resp;
-    size_t total = 0;
-    std::string err;
-    bool ok = romm::httpRequestStreamMock(
-        raw, resp,
-        [&](const char* /*data*/, size_t len) {
-            total += len;
-            return true;
-        },
-        err);
-    REQUIRE(ok);
-    REQUIRE(err.empty());
-    REQUIRE(resp.statusCode == 200);
-    REQUIRE(total == 15);
-    REQUIRE(resp.body.empty()); // streamed, not buffered into resp.body
-}
-
 TEST_CASE("parseGames builds cover URL from path_cover_small") {
     const std::string body = R"([{
         "id": "1",

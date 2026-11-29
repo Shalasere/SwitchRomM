@@ -9,10 +9,6 @@ namespace romm {
 struct Config;
 bool parseDetailedRomTest(const Config& cfg, const std::string& body, Game& g, std::string& err);
 
-struct HttpResponse;
-bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
-                           const std::function<bool(const char*, size_t)>& onData, std::string& err);
-
 bool parseGamesTest(const std::string& body, const std::string& platformId, const std::string& serverUrl,
                     std::vector<Game>& outGames, std::string& err);
 

@@ -34,13 +34,9 @@ struct Config {
     std::string platformPrefsPathRomfs{"romfs:/platform_prefs.json"};
 };
 
-bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo = nullptr);
-
-#ifdef UNIT_TEST
-// Test helper: parse .env-style content from an in-memory string.
-bool parseEnvString(const std::string& contents, Config& outCfg, std::string& outError, ErrorInfo* outInfo = nullptr);
-// Test helper: parse config.json-style content from an in-memory string.
-bool parseJsonString(const std::string& contents, Config& outCfg, std::string& outError, ErrorInfo* outInfo = nullptr);
-#endif
+// Read `.env` and then `config.json` (JSON wins on shared keys) into `outCfg`, which supplies the
+// defaults, and validate the result. The paths default to the app's folder on the SD card.
+bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo = nullptr,
+                const std::string& envPath = kEnvConfigPath, const std::string& jsonPath = kJsonConfigPath);
 
 } // namespace romm

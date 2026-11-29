@@ -1,15 +1,12 @@
 #include "romm/http_common.hpp"
 #include <mutex>
 
-#ifndef UNIT_TEST
 #include <curl/curl.h>
-#endif
 
 namespace romm {
 
 namespace {
 
-#ifndef UNIT_TEST
 constexpr long kCurlBufferSize = 256L * 1024L;
 constexpr long kMaxRedirects = 5;
 
@@ -358,7 +355,6 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
     }
     return true;
 }
-#endif
 
 } // namespace
 
@@ -367,7 +363,6 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
                          const HttpRequestOptions& options, HttpTransaction& out, std::string& err) {
     out = HttpTransaction{};
     err.clear();
-#ifndef UNIT_TEST
     if (!validateHttpUrl(url, err)) {
         return false;
     }
@@ -420,14 +415,6 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
         out.body.clear();
     }
     return true;
-#else
-    (void)method;
-    (void)url;
-    (void)headers;
-    (void)options;
-    err = "httpRequestBuffered unavailable in UNIT_TEST";
-    return false;
-#endif
 }
 
 bool httpRequestStreamed(const std::string& method, const std::string& url,
@@ -437,7 +424,6 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
                          ErrorInfo* outError) {
     outHeaders = ParsedHttpResponse{};
     err.clear();
-#ifndef UNIT_TEST
     if (!validateHttpUrl(url, err)) {
         return false;
     }
@@ -515,29 +501,13 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
         return false;
     }
     return true;
-#else
-    (void)method;
-    (void)url;
-    (void)headers;
-    (void)options;
-    (void)onData;
-    (void)outError;
-    err = "httpRequestStreamed unavailable in UNIT_TEST";
-    return false;
-#endif
 }
 
 bool httpInit(std::string& err) {
-#ifndef UNIT_TEST
     return ensureCurlGlobalInit(err);
-#else
-    err.clear();
-    return true;
-#endif
 }
 
 void httpShutdown() {
-#ifndef UNIT_TEST
     // Note: thread-local keep-alive handles on worker threads are cleaned up by their TLS destructor.
     // Here we only do best-effort cleanup for the current thread + libcurl global cleanup.
     if (gCurlKeepAliveEasy.handle) {
@@ -553,7 +523,6 @@ void httpShutdown() {
     }
     gCurlGlobalCleaned = true;
     gCurlGlobalInitOk = false;
-#endif
 }
 
 } // namespace romm

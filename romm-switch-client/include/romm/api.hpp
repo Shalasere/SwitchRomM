@@ -43,10 +43,4 @@ bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData
 bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo = nullptr,
                          std::atomic<bool>* cancel = nullptr);
 
-#ifdef UNIT_TEST
-// Test helper: parse a raw HTTP response string and stream its body to a sink.
-bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
-                           const std::function<bool(const char*, size_t)>& onData, std::string& err);
-#endif
-
 } // namespace romm
