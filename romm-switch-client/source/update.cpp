@@ -20,6 +20,21 @@ static std::string trimCopy(const std::string& s) {
     return s.substr(a, b - a);
 }
 
+std::string sha256FromGitHubDigest(const std::string& digest) {
+    static const std::string kPrefix = "sha256:";
+    if (digest.size() != kPrefix.size() + 64 || digest.compare(0, kPrefix.size(), kPrefix) != 0) {
+        return {};
+    }
+    std::string hex = digest.substr(kPrefix.size());
+    for (char& c : hex) {
+        if (!std::isxdigit(static_cast<unsigned char>(c))) {
+            return {};
+        }
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return hex;
+}
+
 bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, std::string& outError) {
     out = GitHubRelease{};
     outError.clear();
@@ -63,6 +78,10 @@ bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, s
                 if (itS->second.number > 0) {
                     a.sizeBytes = static_cast<uint64_t>(itS->second.number);
                 }
+            }
+            auto itD = v.object.find("digest");
+            if (itD != v.object.end() && itD->second.type == mini::Value::Type::String) {
+                a.sha256 = sha256FromGitHubDigest(itD->second.str);
             }
             if (!a.name.empty() || !a.downloadUrl.empty()) {
                 out.assets.push_back(std::move(a));

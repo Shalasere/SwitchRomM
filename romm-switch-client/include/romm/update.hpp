@@ -10,6 +10,7 @@ struct GitHubAsset {
     std::string name;
     std::string downloadUrl; // browser_download_url
     uint64_t sizeBytes{0};
+    std::string sha256; // lowercase hex from GitHub's "digest" ("sha256:<hex>"); empty if not published
 };
 
 struct GitHubRelease {
@@ -23,6 +24,9 @@ struct GitHubRelease {
 
 // Parse GitHub release JSON (as returned by /repos/:owner/:repo/releases/latest).
 bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, std::string& outError);
+
+// Parse a GitHub asset digest ("sha256:<64 hex>") into lowercase hex; empty if absent or not SHA-256.
+std::string sha256FromGitHubDigest(const std::string& digest);
 
 // Normalize "v0.2.7" -> "0.2.7" (and trim).
 std::string normalizeVersionTag(const std::string& tagOrVersion);

@@ -137,6 +137,7 @@ struct Status {
     std::string updateAssetName;
     std::string updateAssetUrl;
     uint64_t updateAssetSizeBytes{0};
+    std::string updateAssetSha256;
     bool updateDownloadInFlight{false};
     bool updateDownloaded{false};
     std::string updateStagedPath;

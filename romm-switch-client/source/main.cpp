@@ -2443,6 +2443,7 @@ int main(int argc, char** argv) {
         std::string url;
         std::string outPath;
         uint64_t expectedSizeBytes{0};
+        std::string expectedSha256; // lowercase hex; empty when the release publishes no digest
     };
 
     struct UpdateDownloadResult {
@@ -2920,6 +2921,7 @@ int main(int argc, char** argv) {
             // Always stage to the configured cache location (not the startup-only pending path).
             req.outPath = defaultStagedPath;
             req.expectedSizeBytes = status.updateAssetSizeBytes;
+            req.expectedSha256 = status.updateAssetSha256;
             status.updateStagedPath = req.outPath;
             status.updateDownloadInFlight = true;
             status.updateDownloaded = false;
@@ -3037,6 +3039,8 @@ int main(int argc, char** argv) {
         romm::ParsedHttpResponse parsed;
 
         uint64_t bytes = 0;
+        Sha256Context sha;
+        sha256ContextCreate(&sha);
         bool ok = romm::httpRequestStreamed(
             "GET", req.url, headers, opt, parsed,
             [&](const char* data, size_t n) -> bool {
@@ -3047,10 +3051,21 @@ int main(int argc, char** argv) {
                 if (w != n) {
                     return false;
                 }
+                sha256ContextUpdate(&sha, data, n);
                 bytes += (uint64_t)n;
                 return true;
             },
             err);
+        std::string actualSha256;
+        {
+            unsigned char digest[SHA256_HASH_SIZE];
+            sha256ContextGetHash(&sha, digest);
+            static const char* kHexDigits = "0123456789abcdef";
+            for (unsigned char b : digest) {
+                actualSha256.push_back(kHexDigits[b >> 4]);
+                actualSha256.push_back(kHexDigits[b & 0xF]);
+            }
+        }
         std::fclose(f);
         out.bytes = bytes;
         if (!ok) {
@@ -3078,9 +3093,14 @@ int main(int argc, char** argv) {
         // Optional sanity check: ensure byte size matches the GitHub asset metadata.
         // If this fails, keep the payload for inspection; it may be an error page.
         bool sizeMismatch = (req.expectedSizeBytes > 0 && bytes != req.expectedSizeBytes);
+        // GitHub publishes a SHA-256 per release asset; when present it must match exactly.
+        const bool hashMismatch = !req.expectedSha256.empty() && actualSha256 != req.expectedSha256;
+        if (req.expectedSha256.empty()) {
+            romm::logLine("Update asset has no published SHA-256; checked size and NRO header only.");
+        }
 
         // Basic sanity check: NRO magic.
-        if (!romm::fileLooksLikeNro(tmp) || sizeMismatch) {
+        if (!romm::fileLooksLikeNro(tmp) || sizeMismatch || hashMismatch) {
             // Read a small prefix so we can diagnose HTML/JSON error pages on-device.
             std::string prefixHex;
             std::string prefixAscii;
@@ -3122,6 +3142,9 @@ int main(int argc, char** argv) {
             if (sizeMismatch) {
                 out.error = "Downloaded update size mismatch (got " + std::to_string(bytes) + ", expected " +
                             std::to_string(req.expectedSizeBytes) + ").";
+            } else if (hashMismatch) {
+                out.error = "Downloaded update failed its SHA-256 check (got " + actualSha256 + ", expected " +
+                            req.expectedSha256 + "). It was not installed.";
             } else {
                 out.error = "Downloaded file does not look like a valid NRO.";
             }
@@ -3627,6 +3650,7 @@ int main(int argc, char** argv) {
                     status.updateAssetName = upd->asset.name;
                     status.updateAssetUrl = upd->asset.downloadUrl;
                     status.updateAssetSizeBytes = upd->asset.sizeBytes;
+                    status.updateAssetSha256 = upd->asset.sha256;
                     status.updateAvailable = upd->updateAvailable;
                     status.updateStatus = upd->updateAvailable ? "Update available." : "Up to date.";
                 }
