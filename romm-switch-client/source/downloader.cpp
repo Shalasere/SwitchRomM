@@ -128,6 +128,28 @@ static void setDownloadFailureState(Status& status, bool failed, const std::stri
     postWorkerEvent(status, WorkerEvent{WorkerEventType::DownloadFailureState, failed, message});
 }
 
+// One wording for HTTP failures in preflight and streaming, with a hint the user can act on.
+// Always starts with "HTTP status <code>" so callers can recognise specific statuses.
+static std::string httpErrorMessage(int code) {
+    std::string msg = "HTTP status " + std::to_string(code);
+    if (code == 401) {
+        msg += ": authentication failed; check API_TOKEN or username/password";
+    } else if (code == 403) {
+        msg += ": access denied; check account permissions and token scopes";
+    } else if (code == 404) {
+        msg += ": file not found on the server; rescan the library in RomM";
+    } else if (code == 416) {
+        msg += ": requested byte range is not available";
+    } else if (code >= 500) {
+        msg += ": server error; try again later";
+    }
+    return msg;
+}
+
+static bool isHttpStatusError(const std::string& err, int code) {
+    return err.rfind("HTTP status " + std::to_string(code), 0) == 0;
+}
+
 struct PreflightInfo {
     bool supportsRanges{false};
     uint64_t contentLength{0};
@@ -259,6 +281,7 @@ static bool preflight(const std::string& url, const std::string& authorization, 
         opts.keepAlive = false;
         opts.decodeChunked = true;
         opts.activeSocketFd = &gCtx.activeSocketFd;
+        opts.cancelRequested = &gCtx.stopRequested;
 
         HttpTransaction tx;
         std::string reqErr;
@@ -305,14 +328,7 @@ static bool preflight(const std::string& url, const std::string& authorization, 
             }
             logLine("Preflight response body: " + snippet);
         }
-        info.error = "Preflight HTTP " + std::to_string(code);
-        if (code == 401) {
-            info.error += ": authentication failed; check API_TOKEN or username/password";
-        } else if (code == 403) {
-            info.error += ": access denied; check account permissions and token scopes";
-        } else if (code == 404) {
-            info.error += ": file not found on the server; rescan the library in RomM";
-        }
+        info.error = "Preflight " + httpErrorMessage(code);
         return false;
     }
     uint64_t crTotal = parsed.hasContentRangeTotal ? parsed.contentRangeTotal : 0;
@@ -443,12 +459,16 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
                   (parsedHeaders.location.empty() ? "" : " to " + parsedHeaders.location) + ")";
             return false;
         }
+        if (statusCode >= 400) {
+            err = httpErrorMessage(statusCode);
+            return false;
+        }
         if (useRange && statusCode != 206) {
             err = "Range not honored (status " + std::to_string(statusCode) + ")";
             return false;
         }
         if (!useRange && statusCode != 200) {
-            err = "HTTP status " + std::to_string(statusCode);
+            err = "Unexpected HTTP status " + std::to_string(statusCode);
             return false;
         }
         if (parsedHeaders.chunked) {
@@ -948,14 +968,16 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         creditedExisting = haveBytes;
     }
 
-    if (haveBytes >= totalSize) {
-        logLine("Already have full size for " + g.title);
-    }
-
     const int maxAttempts = 3;
     int attempt = 0;
     std::string err;
     bool okStream = false;
+    if (totalSize > 0 && haveBytes >= totalSize) {
+        // Every byte is already in temp (e.g. finalize was interrupted): go straight to finalize.
+        // Requesting "bytes=<total>-" would only earn a 416 from the server.
+        logLine("All bytes already downloaded for " + g.title + "; finalizing");
+        okStream = true;
+    }
     auto refreshMetadata = [&]() mutable -> bool {
         if (refreshedMetadata) {
             return false;
@@ -963,7 +985,7 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         refreshedMetadata = true;
         logLine("Refreshing metadata for " + g.title + " after bad response");
         std::string enrichErr;
-        if (!enrichGameWithFiles(cfg, g, enrichErr)) {
+        if (!enrichGameWithFiles(cfg, g, enrichErr, nullptr, &gCtx.stopRequested)) {
             logLine("Metadata refresh failed: " + enrichErr);
             err = enrichErr;
             return false;
@@ -1069,7 +1091,7 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
                 backoffMs = kMaxRetryBackoffMs;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(backoffMs));
-            if (!err.empty() && err.find("HTTP status 404") != std::string::npos) {
+            if (isHttpStatusError(err, 404)) {
                 // Stale URL (manifest pointing to old file_id). Try to refresh once.
                 if (refreshMetadata()) {
                     attempt = 0; // fresh attempts after refresh
@@ -1337,7 +1359,10 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
     namespace fs = std::filesystem;
     outError.clear();
     const fs::path tempRoot = fs::path(cfg.downloadDir) / "temp";
-    if (!fs::exists(tempRoot)) {
+    // The build uses -fno-exceptions, so only the error_code overloads are safe here:
+    // a throwing overload would abort the app on any SD error during startup.
+    std::error_code scanEc;
+    if (!fs::exists(tempRoot, scanEc)) {
         return true; // nothing to load
     }
 
@@ -1348,8 +1373,11 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
     };
 
     std::vector<Found> manifests;
-    for (const auto& entry : fs::recursive_directory_iterator(tempRoot)) {
-        if (!entry.is_regular_file()) {
+    fs::recursive_directory_iterator scan(tempRoot, fs::directory_options::skip_permission_denied, scanEc);
+    for (; !scanEc && scan != fs::recursive_directory_iterator(); scan.increment(scanEc)) {
+        const fs::directory_entry& entry = *scan;
+        std::error_code entryEc;
+        if (!entry.is_regular_file(entryEc)) {
             continue;
         }
         if (entry.path().filename() != "manifest.json") {
@@ -1372,6 +1400,9 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
             }
         }
         manifests.push_back({m, parent, platSlug});
+    }
+    if (scanEc) {
+        logLine("Temp scan stopped early (" + scanEc.message() + "); some resumable downloads may be missing.");
     }
 
     std::lock_guard<std::mutex> lock(status.mutex);
@@ -1452,6 +1483,9 @@ void startDownloadWorker(Status& status, const Config& cfg) {
     gCtx.stopRequested.store(false);
     gCtx.status = &status;
     gCtx.cfg = cfg;
+    // Mark running before the thread exists: the main loop reaps (joins) any worker whose flag
+    // is false, and joining one that has not started yet would block the UI for the whole queue.
+    status.downloadWorkerRunning.store(true);
     gCtx.worker = std::thread(workerLoop);
 }
 

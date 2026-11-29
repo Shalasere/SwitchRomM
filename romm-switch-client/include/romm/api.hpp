@@ -4,6 +4,7 @@
 #include "romm/errors.hpp"
 #include "romm/models.hpp"
 #include <string>
+#include <atomic>
 #include <functional>
 
 namespace romm {
@@ -41,7 +42,9 @@ bool searchGamesRemote(const Config& cfg, const std::string& platformId, const s
                        std::vector<Game>& outGames, std::string& outError, ErrorInfo* outInfo = nullptr);
 bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData, std::string& outError,
                  ErrorInfo* outInfo = nullptr);
-bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo = nullptr);
+// cancel (optional): checked between retries and passed to the transfer, so a stop request ends the call promptly.
+bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo = nullptr,
+                         std::atomic<bool>* cancel = nullptr);
 // Shared URL parser (http:// and https://).
 bool parseHttpUrl(const std::string& url, std::string& host, std::string& portStr, std::string& path, std::string& err);
 // Exposed for tests and downloader reuse.

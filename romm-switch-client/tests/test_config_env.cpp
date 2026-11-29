@@ -178,3 +178,25 @@ TEST_CASE("parseJsonString rejects unsupported schema version") {
     REQUIRE_FALSE(ok);
     REQUIRE(err.find("Unsupported config schema_version") != std::string::npos);
 }
+
+TEST_CASE("HTTP timeout must be between 1 and 3600 seconds") {
+    const std::string base = "server_url=https://good\ndownload_dir=sdmc:/romm_cache\n";
+    for (const char* bad : {"0", "-5", "abc", "3601", "10s"}) {
+        romm::Config cfg;
+        std::string err;
+        REQUIRE(romm::parseEnvString(base + "http_timeout_seconds=" + bad + "\n", cfg, err));
+        REQUIRE(cfg.httpTimeoutSeconds == 30); // default kept
+    }
+    romm::Config cfg;
+    std::string err;
+    REQUIRE(romm::parseEnvString(base + "http_timeout_seconds=45\n", cfg, err));
+    REQUIRE(cfg.httpTimeoutSeconds == 45);
+
+    romm::Config jcfg;
+    REQUIRE(romm::parseJsonString(
+        R"({"server_url":"https://good","download_dir":"sdmc:/romm_cache","http_timeout_seconds":0})", jcfg, err));
+    REQUIRE(jcfg.httpTimeoutSeconds == 30);
+    REQUIRE(romm::parseJsonString(
+        R"({"server_url":"https://good","download_dir":"sdmc:/romm_cache","http_timeout_seconds":12})", jcfg, err));
+    REQUIRE(jcfg.httpTimeoutSeconds == 12);
+}

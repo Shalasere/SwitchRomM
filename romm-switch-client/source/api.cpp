@@ -299,11 +299,12 @@ bool decodeChunkedBody(const std::string& body, std::string& decoded) {
 // resp.statusCode will be 0 on protocol/parse failure.
 bool httpRequest(const std::string& method, const std::string& url,
                  const std::vector<std::pair<std::string, std::string>>& extraHeaders, int timeoutSec,
-                 HttpResponse& resp, std::string& err) {
+                 HttpResponse& resp, std::string& err, std::atomic<bool>* cancel = nullptr) {
     HttpRequestOptions options;
     options.timeoutSec = timeoutSec;
     options.keepAlive = true;
     options.decodeChunked = true;
+    options.cancelRequested = cancel;
 
     HttpTransaction tx;
     if (!romm::httpRequestBuffered(method, url, extraHeaders, options, tx, err)) {
@@ -340,7 +341,7 @@ bool httpRequestStream(const std::string& method, const std::string& url,
 #else
 // Stubbed httpRequest for UNIT_TEST builds (network not exercised).
 bool httpRequest(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&, int,
-                 HttpResponse&, std::string& err) {
+                 HttpResponse&, std::string& err, std::atomic<bool>* = nullptr) {
     err = "httpRequest not available in UNIT_TEST build";
     return false;
 }
@@ -476,7 +477,7 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
 // Simple retry wrapper for JSON GET requests.
 // Retries on transport errors/timeouts and retryable HTTP statuses (408/425/429/5xx).
 static bool httpGetJsonWithRetry(const std::string& url, const std::string& authorization, int timeoutSec,
-                                 HttpResponse& resp, std::string& err) {
+                                 HttpResponse& resp, std::string& err, std::atomic<bool>* cancel = nullptr) {
     const int maxAttempts = 3;
     std::string lastErr;
     bool hadHttpResponse = false;
@@ -488,9 +489,13 @@ static bool httpGetJsonWithRetry(const std::string& url, const std::string& auth
     }
 
     for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
+        if (cancel && cancel->load()) {
+            err = "Cancelled";
+            return false;
+        }
         HttpResponse r;
         std::string e;
-        if (httpRequest("GET", url, headers, timeoutSec, r, e)) {
+        if (httpRequest("GET", url, headers, timeoutSec, r, e, cancel)) {
             hadHttpResponse = true;
             resp = std::move(r);
             if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -1192,7 +1197,8 @@ static bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g
     return true;
 }
 
-bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo) {
+bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo,
+                         std::atomic<bool>* cancel) {
     if (outInfo) {
         *outInfo = ErrorInfo{};
     }
@@ -1207,7 +1213,7 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     std::string err;
     std::string url = cfg.serverUrl + "/api/roms/" + g.id;
 
-    if (!httpGetJsonWithRetry(url, auth, cfg.httpTimeoutSeconds, resp, err)) {
+    if (!httpGetJsonWithRetry(url, auth, cfg.httpTimeoutSeconds, resp, err, cancel)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }

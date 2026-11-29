@@ -9,6 +9,16 @@
 
 namespace romm {
 
+// Timeouts must be at least 1 s: 0 would disable curl's stall detection, so a dead
+// connection could hang a download (and app exit) indefinitely.
+static bool setHttpTimeoutSeconds(long secs, Config& cfg) {
+    if (secs < 1 || secs > 3600) {
+        return false;
+    }
+    cfg.httpTimeoutSeconds = static_cast<int>(secs);
+    return true;
+}
+
 namespace {
 void setConfigError(std::string& outError, ErrorInfo* outInfo, const std::string& detail, ErrorCode code,
                     const char* userMessage) {
@@ -148,10 +158,8 @@ static bool parseEnvStream(std::istream& in, Config& outCfg) {
             char* end = nullptr;
             errno = 0;
             long secs = std::strtol(val.c_str(), &end, 10);
-            if (errno == 0 && end != val.c_str() && *end == '\0' && secs >= 0 && secs <= 3600) {
-                outCfg.httpTimeoutSeconds = static_cast<int>(secs);
-            } else {
-                logLine("Ignoring invalid HTTP_TIMEOUT_SECONDS: " + val);
+            if (errno != 0 || end == val.c_str() || *end != '\0' || !setHttpTimeoutSeconds(secs, outCfg)) {
+                logLine("Ignoring invalid HTTP_TIMEOUT_SECONDS (expected 1-3600): " + val);
             }
         } else if (key == "fat32_safe") {
             std::string v = toLower(val);
@@ -280,12 +288,6 @@ static bool parseJsonObject(mini::Object& obj, Config& outCfg, std::string& outE
             out = it->second.str;
         }
     };
-    auto getInt = [&](const char* key, int& out) {
-        auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::Number) {
-            out = it->second.number;
-        }
-    };
     auto getBool = [&](const char* key, bool& out) {
         auto it = obj.find(key);
         if (it != obj.end() && it->second.type == mini::Value::Type::Bool) {
@@ -298,7 +300,13 @@ static bool parseJsonObject(mini::Object& obj, Config& outCfg, std::string& outE
     getStr("password", outCfg.password);
     getStr("platform", outCfg.platform);
     getStr("download_dir", outCfg.downloadDir);
-    getInt("http_timeout_seconds", outCfg.httpTimeoutSeconds);
+    {
+        auto it = obj.find("http_timeout_seconds");
+        if (it != obj.end() && it->second.type == mini::Value::Type::Number &&
+            !setHttpTimeoutSeconds(static_cast<long>(it->second.number), outCfg)) {
+            logLine("Ignoring invalid http_timeout_seconds (expected 1-3600)");
+        }
+    }
     getBool("fat32_safe", outCfg.fat32Safe);
     {
         std::string lvl;
