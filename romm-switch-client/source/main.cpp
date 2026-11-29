@@ -2236,10 +2236,25 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
     SDL_RenderPresent(renderer);
 }
 
+// libnx's default TCP receive buffer tops out at 256 KiB. Throughput is bounded by
+// window / round-trip time, and Switch Wi-Fi round trips under load are often
+// 200-500 ms, which caps downloads below 1 MB/s. Allow the window to grow to 4 MiB
+// (transfer memory cost: sb_efficiency * buffer maxima, about 17 MiB).
+static Result initializeSockets() {
+    SocketInitConfig cfg = *socketGetDefaultInitConfig();
+    cfg.tcp_rx_buf_size = 0x40000;
+    cfg.tcp_rx_buf_max_size = 0x400000;
+    Result rc = socketInitialize(&cfg);
+    if (R_FAILED(rc)) {
+        rc = socketInitializeDefault();
+    }
+    return rc;
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
-    socketInitializeDefault();
+    initializeSockets();
     std::thread speedTestThread;
 #if HAS_NXLINK
     int nxfd = nxlinkStdio();

@@ -622,6 +622,11 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
         err = "Overflow";
         return false;
     }
+    const double secs =
+        std::max(1e-6, std::chrono::duration<double>(std::chrono::steady_clock::now() - transferStart).count());
+    logLine("Transfer finished: " + std::to_string(received / (1024 * 1024)) + " MiB in " +
+            std::to_string(static_cast<int>(secs)) + " s (" + std::to_string(received / (1024.0 * 1024.0) / secs) +
+            " MiB/s)");
     return true;
 }
 
