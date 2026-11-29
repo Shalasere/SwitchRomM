@@ -10,9 +10,11 @@ TEST_CASE("concurrent access to Status guarded by mutex") {
     std::atomic<bool> stop{false};
 
     // Writer thread: append games under the mutex.
-    std::thread writer([&](){
+    std::thread writer([&]() {
         for (int i = 0; i < 500; ++i) {
-            if (stop.load()) break;
+            if (stop.load()) {
+                break;
+            }
             std::lock_guard<std::mutex> lock(st.mutex);
             romm::Game g;
             g.id = std::to_string(i);
@@ -25,7 +27,7 @@ TEST_CASE("concurrent access to Status guarded by mutex") {
     });
 
     // Reader thread: snapshot sizes under the mutex and verify indices stay in range.
-    std::thread reader([&](){
+    std::thread reader([&]() {
         for (int j = 0; j < 500; ++j) {
             std::vector<romm::QueueItem> snap;
             int sel = 0;

@@ -8,8 +8,9 @@ namespace romm {
 
 // Canonical location enforced for the installed app. If argv0 isn't a .nro under sdmc:/switch/,
 // fall back to the default homebrew install path.
-std::string canonicalSelfNroPath(const std::string& argv0,
-                                 const std::string& fallback = "sdmc:/switch/romm_switch_client/romm-switch-client.nro");
+std::string
+canonicalSelfNroPath(const std::string& argv0,
+                     const std::string& fallback = "sdmc:/switch/romm_switch_client/romm-switch-client.nro");
 
 // Read a small text file and trim surrounding whitespace/newlines.
 bool readTextFileTrim(const std::string& path, std::string& out);
@@ -38,9 +39,7 @@ struct ApplySelfUpdateResult {
 
 // Apply a staged update (if pendingPath points at one).
 // This is intentionally "apply-on-next-launch" so we never overwrite the running binary.
-ApplySelfUpdateResult applyPendingSelfUpdate(const std::string& selfNroPath,
-                                            const std::string& pendingPath,
-                                            const std::function<void(const std::string&)>& logFn);
+ApplySelfUpdateResult applyPendingSelfUpdate(const std::string& selfNroPath, const std::string& pendingPath,
+                                             const std::function<void(const std::string&)>& logFn);
 
 } // namespace romm
-

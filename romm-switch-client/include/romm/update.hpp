@@ -35,10 +35,7 @@ std::string normalizeVersionTag(const std::string& tagOrVersion);
 int compareVersions(const std::string& a, const std::string& b);
 
 // Find the most appropriate .nro asset URL. Prefers exact name match if provided, otherwise any *.nro.
-bool pickReleaseNroAsset(const GitHubRelease& rel,
-                         GitHubAsset& out,
-                         std::string& outError,
+bool pickReleaseNroAsset(const GitHubRelease& rel, GitHubAsset& out, std::string& outError,
                          const std::string& preferredName = "romm-switch-client.nro");
 
 } // namespace romm
-

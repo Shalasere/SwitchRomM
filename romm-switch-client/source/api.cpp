@@ -34,18 +34,17 @@
 namespace romm {
 
 namespace {
-constexpr int64_t kRetryDelayFastNs = 250'000'000LL; // 250ms
+constexpr int64_t kRetryDelayFastNs = 250'000'000LL;   // 250ms
 constexpr int64_t kRetryDelaySlowNs = 1'000'000'000LL; // 1s
 constexpr size_t kDefaultApiPageLimit = 300;
 constexpr size_t kDefaultRemoteSearchLimit = 250;
 constexpr size_t kMaxDigestItems = 10000;
 
-void setApiError(std::string& outError,
-                 ErrorInfo* outInfo,
-                 const std::string& detail,
-                 ErrorCategory hint) {
+void setApiError(std::string& outError, ErrorInfo* outInfo, const std::string& detail, ErrorCategory hint) {
     outError = detail;
-    if (outInfo) *outInfo = classifyError(detail, hint);
+    if (outInfo) {
+        *outInfo = classifyError(detail, hint);
+    }
 }
 
 static uint64_t fnv1a64(const std::string& s) {
@@ -100,7 +99,9 @@ static bool parseIdentifiersDigestBody(const std::string& body, std::string& out
     mini::Object obj;
     std::vector<std::string> tokens;
     auto addToken = [&](const std::string& t) {
-        if (!t.empty() && tokens.size() < kMaxDigestItems) tokens.push_back(t);
+        if (!t.empty() && tokens.size() < kMaxDigestItems) {
+            tokens.push_back(t);
+        }
     };
 
     if (mini::parse(body, arr)) {
@@ -108,25 +109,26 @@ static bool parseIdentifiersDigestBody(const std::string& body, std::string& out
             if (v.type == mini::Value::Type::Object) {
                 const auto& o = v.object;
                 std::string id;
-                std::array<const char*, 7> idKeys{
-                    "id", "rom_id", "platform_id", "slug", "name", "value", "key"
-                };
+                std::array<const char*, 7> idKeys{"id", "rom_id", "platform_id", "slug", "name", "value", "key"};
                 for (const char* k : idKeys) {
                     auto it = o.find(k);
                     if (it != o.end()) {
                         id = valueToken(it->second);
-                        if (!id.empty()) break;
+                        if (!id.empty()) {
+                            break;
+                        }
                     }
                 }
                 std::string ver;
-                std::array<const char*, 8> verKeys{
-                    "updated_at", "modified_at", "mtime", "timestamp", "version", "checksum", "hash", "etag"
-                };
+                std::array<const char*, 8> verKeys{"updated_at", "modified_at", "mtime", "timestamp",
+                                                   "version",    "checksum",    "hash",  "etag"};
                 for (const char* k : verKeys) {
                     auto it = o.find(k);
                     if (it != o.end()) {
                         ver = valueToken(it->second);
-                        if (!ver.empty()) break;
+                        if (!ver.empty()) {
+                            break;
+                        }
                     }
                 }
                 if (!id.empty() || !ver.empty()) {
@@ -134,7 +136,9 @@ static bool parseIdentifiersDigestBody(const std::string& body, std::string& out
                 } else {
                     std::vector<std::string> kv;
                     kv.reserve(o.size());
-                    for (const auto& kvp : o) kv.push_back(kvp.first + "=" + valueToken(kvp.second));
+                    for (const auto& kvp : o) {
+                        kv.push_back(kvp.first + "=" + valueToken(kvp.second));
+                    }
                     addToken(stableDigest(kv));
                 }
             } else {
@@ -152,8 +156,12 @@ static bool parseIdentifiersDigestBody(const std::string& body, std::string& out
 
     auto collectArray = [&](const char* key) -> bool {
         auto it = obj.find(key);
-        if (it == obj.end() || it->second.type != mini::Value::Type::Array) return false;
-        for (const auto& v : it->second.array) addToken(valueToken(v));
+        if (it == obj.end() || it->second.type != mini::Value::Type::Array) {
+            return false;
+        }
+        for (const auto& v : it->second.array) {
+            addToken(valueToken(v));
+        }
         return true;
     };
 
@@ -169,14 +177,10 @@ static bool parseIdentifiersDigestBody(const std::string& body, std::string& out
     return true;
 }
 
-}
+} // namespace
 
-bool parseHttpUrl(const std::string& url,
-                  std::string& host,
-                  std::string& portStr,
-                  std::string& path,
-                  std::string& err)
-{
+bool parseHttpUrl(const std::string& url, std::string& host, std::string& portStr, std::string& path,
+                  std::string& err) {
     bool https = false;
     size_t schemeLen = 0;
     if (url.rfind("http://", 0) == 0) {
@@ -207,14 +211,18 @@ bool parseHttpUrl(const std::string& url,
     if (colon != std::string::npos) {
         host = hostport.substr(0, colon);
         portStr = hostport.substr(colon + 1);
-        if (portStr.empty()) portStr = https ? "443" : "80";
+        if (portStr.empty()) {
+            portStr = https ? "443" : "80";
+        }
     }
 
     if (host.empty()) {
         err = "Bad URL: missing host";
         return false;
     }
-    if (path.empty()) path = "/";
+    if (path.empty()) {
+        path = "/";
+    }
 
     return true;
 }
@@ -235,10 +243,12 @@ bool decodeChunkedBody(const std::string& body, std::string& decoded) {
             lenLine = lenLine.substr(0, sc);
         }
         // trim spaces
-        while (!lenLine.empty() && isspace(static_cast<unsigned char>(lenLine.front())))
+        while (!lenLine.empty() && isspace(static_cast<unsigned char>(lenLine.front()))) {
             lenLine.erase(lenLine.begin());
-        while (!lenLine.empty() && isspace(static_cast<unsigned char>(lenLine.back())))
+        }
+        while (!lenLine.empty() && isspace(static_cast<unsigned char>(lenLine.back()))) {
             lenLine.pop_back();
+        }
 
         char* endptr = nullptr;
         errno = 0;
@@ -249,8 +259,12 @@ bool decodeChunkedBody(const std::string& body, std::string& decoded) {
         }
         if (chunkSize == 0) {
             // Require trailing CRLF after the zero-size chunk.
-            if (lineEnd + 4 > body.size()) return false;
-            if (body[lineEnd + 2] != '\r' || body[lineEnd + 3] != '\n') return false;
+            if (lineEnd + 4 > body.size()) {
+                return false;
+            }
+            if (body[lineEnd + 2] != '\r' || body[lineEnd + 3] != '\n') {
+                return false;
+            }
             return true;
         }
         pos = lineEnd + 2; // skip CRLF
@@ -261,8 +275,12 @@ bool decodeChunkedBody(const std::string& body, std::string& decoded) {
         decoded.append(body, pos, static_cast<size_t>(chunkSize));
         pos += static_cast<size_t>(chunkSize);
         // skip trailing CRLF after chunk data
-        if (pos + 2 > body.size()) return false;
-        if (body[pos] != '\r' || body[pos + 1] != '\n') return false;
+        if (pos + 2 > body.size()) {
+            return false;
+        }
+        if (body[pos] != '\r' || body[pos + 1] != '\n') {
+            return false;
+        }
         pos += 2;
     }
     return true;
@@ -272,13 +290,9 @@ bool decodeChunkedBody(const std::string& body, std::string& decoded) {
 // Low-level HTTP request: no JSON assumptions.
 // Returns true if we got *any* HTTP response (even 4xx/5xx).
 // resp.statusCode will be 0 on protocol/parse failure.
-bool httpRequest(const std::string& method,
-                 const std::string& url,
-                 const std::vector<std::pair<std::string, std::string>>& extraHeaders,
-                 int timeoutSec,
-                 HttpResponse& resp,
-                 std::string& err)
-{
+bool httpRequest(const std::string& method, const std::string& url,
+                 const std::vector<std::pair<std::string, std::string>>& extraHeaders, int timeoutSec,
+                 HttpResponse& resp, std::string& err) {
     HttpRequestOptions options;
     options.timeoutSec = timeoutSec;
     options.keepAlive = true;
@@ -297,14 +311,9 @@ bool httpRequest(const std::string& method,
 }
 
 // Streaming variant: delivers body via onData, does not keep the payload in memory.
-bool httpRequestStream(const std::string& method,
-                       const std::string& url,
-                       const std::vector<std::pair<std::string, std::string>>& extraHeaders,
-                       int timeoutSec,
-                       HttpResponse& resp,
-                       const std::function<bool(const char*, size_t)>& onData,
-                       std::string& err)
-{
+bool httpRequestStream(const std::string& method, const std::string& url,
+                       const std::vector<std::pair<std::string, std::string>>& extraHeaders, int timeoutSec,
+                       HttpResponse& resp, const std::function<bool(const char*, size_t)>& onData, std::string& err) {
     HttpRequestOptions options;
     options.timeoutSec = timeoutSec;
     options.keepAlive = false;
@@ -323,32 +332,21 @@ bool httpRequestStream(const std::string& method,
 }
 #else
 // Stubbed httpRequest for UNIT_TEST builds (network not exercised).
-bool httpRequest(const std::string&,
-                 const std::string&,
-                 const std::vector<std::pair<std::string, std::string>>&,
-                 int,
-                 HttpResponse&,
-                 std::string& err) {
+bool httpRequest(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&, int,
+                 HttpResponse&, std::string& err) {
     err = "httpRequest not available in UNIT_TEST build";
     return false;
 }
 
-bool httpRequestStream(const std::string&,
-                       const std::string&,
-                       const std::vector<std::pair<std::string, std::string>>&,
-                       int,
-                       HttpResponse&,
-                       const std::function<bool(const char*, size_t)>&,
-                       std::string& err) {
+bool httpRequestStream(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&,
+                       int, HttpResponse&, const std::function<bool(const char*, size_t)>&, std::string& err) {
     err = "httpRequestStream not available in UNIT_TEST build";
     return false;
 }
 
 // Test helper: simulate streaming from a raw HTTP response string.
-bool httpRequestStreamMock(const std::string& rawResponse,
-                           HttpResponse& resp,
-                           const std::function<bool(const char*, size_t)>& sink,
-                           std::string& err) {
+bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
+                           const std::function<bool(const char*, size_t)>& sink, std::string& err) {
     resp = HttpResponse{};
     auto hdrEnd = rawResponse.find("\r\n\r\n");
     if (hdrEnd == std::string::npos) {
@@ -365,26 +363,38 @@ bool httpRequestStreamMock(const std::string& rawResponse,
     }
     resp.headersRaw = headerBlock.substr(firstCrLf + 2);
     std::string statusLine = headerBlock.substr(0, firstCrLf);
-    if (!statusLine.empty() && statusLine.back() == '\r') statusLine.pop_back();
+    if (!statusLine.empty() && statusLine.back() == '\r') {
+        statusLine.pop_back();
+    }
     std::istringstream sl(statusLine);
     std::string httpVer;
     sl >> httpVer >> resp.statusCode;
     std::getline(sl, resp.statusText);
-    if (!resp.statusText.empty() && resp.statusText.front() == ' ') resp.statusText.erase(resp.statusText.begin());
+    if (!resp.statusText.empty() && resp.statusText.front() == ' ') {
+        resp.statusText.erase(resp.statusText.begin());
+    }
 
     // Parse headers: reject chunked, track content-length for short-read detection.
     uint64_t contentLength = 0;
     std::istringstream hs(headerBlock.substr(firstCrLf + 2));
     std::string line;
     while (std::getline(hs, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         auto colon = line.find(':');
-        if (colon == std::string::npos) continue;
+        if (colon == std::string::npos) {
+            continue;
+        }
         std::string key = line.substr(0, colon);
         std::string val = line.substr(colon + 1);
-        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) val.erase(val.begin());
+        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) {
+            val.erase(val.begin());
+        }
         std::string keyLower = key;
-        for (auto& c : keyLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (auto& c : keyLower) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
         if (keyLower == "transfer-encoding" && val.find("chunked") != std::string::npos) {
             err = "Chunked not supported in mock";
             return false;
@@ -412,14 +422,24 @@ static std::string headerValue(const std::string& headersRaw, const std::string&
     std::istringstream hs(headersRaw);
     std::string line;
     while (std::getline(hs, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         auto colon = line.find(':');
-        if (colon == std::string::npos) continue;
+        if (colon == std::string::npos) {
+            continue;
+        }
         std::string key = line.substr(0, colon);
-        for (auto& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (key != wantedLower) continue;
+        for (auto& c : key) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (key != wantedLower) {
+            continue;
+        }
         std::string val = line.substr(colon + 1);
-        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) val.erase(val.begin());
+        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) {
+            val.erase(val.begin());
+        }
         return val;
     }
     return {};
@@ -430,13 +450,12 @@ static bool shouldRetryHttpStatus(int status) {
 }
 
 static std::string buildHttpFailure(const HttpResponse& resp) {
-    std::string err = "HTTP " + std::to_string(resp.statusCode) +
-                      (resp.statusText.empty() ? "" : (" " + resp.statusText));
+    std::string err =
+        "HTTP " + std::to_string(resp.statusCode) + (resp.statusText.empty() ? "" : (" " + resp.statusText));
     if (resp.statusCode >= 300 && resp.statusCode < 400) {
         std::string location = headerValue(resp.headersRaw, "location");
         if (!location.empty()) {
-            err += " redirect to " + location +
-                   " (redirects disabled; auth is not forwarded cross-host)";
+            err += " redirect to " + location + " (redirects disabled; auth is not forwarded cross-host)";
         } else {
             err += " redirect (redirects disabled; auth is not forwarded cross-host)";
         }
@@ -449,17 +468,13 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
 
 // Simple retry wrapper for JSON GET requests.
 // Retries on transport errors/timeouts and retryable HTTP statuses (408/425/429/5xx).
-static bool httpGetJsonWithRetry(const std::string& url,
-                                 const std::string& authBasic,
-                                 int timeoutSec,
-                                 HttpResponse& resp,
-                                 std::string& err)
-{
+static bool httpGetJsonWithRetry(const std::string& url, const std::string& authBasic, int timeoutSec,
+                                 HttpResponse& resp, std::string& err) {
     const int maxAttempts = 3;
     std::string lastErr;
     bool hadHttpResponse = false;
 
-    std::vector<std::pair<std::string,std::string>> headers;
+    std::vector<std::pair<std::string, std::string>> headers;
     headers.emplace_back("Accept", "application/json");
     if (!authBasic.empty()) {
         headers.emplace_back("Authorization", "Basic " + authBasic);
@@ -502,7 +517,9 @@ static bool httpGetJsonWithRetry(const std::string& url,
 }
 
 static std::string valToString(const mini::Value& v) {
-    if (v.type == mini::Value::Type::String) return v.str;
+    if (v.type == mini::Value::Type::String) {
+        return v.str;
+    }
     if (v.type == mini::Value::Type::Number) {
         // JSON parsers commonly store integers as doubles; avoid "2.000000" IDs, which can break API queries.
         const double n = v.number;
@@ -521,7 +538,9 @@ static std::string valToString(const mini::Value& v) {
 }
 
 static std::string previewText(const std::string& s, size_t maxlen = 64) {
-    if (s.size() <= maxlen) return s;
+    if (s.size() <= maxlen) {
+        return s;
+    }
     return s.substr(0, maxlen) + "...";
 }
 
@@ -545,18 +564,25 @@ static bool parsePlatforms(const std::string& body, Status& status, std::string&
 
     status.platforms.clear();
     for (auto& v : arr) {
-        if (v.type != mini::Value::Type::Object) continue;
+        if (v.type != mini::Value::Type::Object) {
+            continue;
+        }
         auto& o = v.object;
         Platform p;
-        if (auto it = o.find("id"); it != o.end()) p.id = valToString(it->second);
-        if (auto it = o.find("display_name"); it != o.end() && it->second.type == mini::Value::Type::String)
+        if (auto it = o.find("id"); it != o.end()) {
+            p.id = valToString(it->second);
+        }
+        if (auto it = o.find("display_name"); it != o.end() && it->second.type == mini::Value::Type::String) {
             p.name = it->second.str;
-        else if (auto itn = o.find("name"); itn != o.end() && itn->second.type == mini::Value::Type::String)
+        } else if (auto itn = o.find("name"); itn != o.end() && itn->second.type == mini::Value::Type::String) {
             p.name = itn->second.str;
-        if (auto it = o.find("slug"); it != o.end() && it->second.type == mini::Value::Type::String)
+        }
+        if (auto it = o.find("slug"); it != o.end() && it->second.type == mini::Value::Type::String) {
             p.slug = it->second.str;
-        if (auto it = o.find("rom_count"); it != o.end() && it->second.type == mini::Value::Type::Number)
+        }
+        if (auto it = o.find("rom_count"); it != o.end() && it->second.type == mini::Value::Type::Number) {
             p.romCount = static_cast<int>(it->second.number);
+        }
 
         if (!p.id.empty()) {
             status.platforms.push_back(p);
@@ -573,18 +599,18 @@ struct ParsedGamesPayload {
     bool totalKnown{false};
 };
 
-static bool parseGamesPayload(const std::string& body,
-                              const std::string& platformId,
-                              const std::string& serverUrl,
-                              ParsedGamesPayload& out,
-                              std::string& err) {
+static bool parseGamesPayload(const std::string& body, const std::string& platformId, const std::string& serverUrl,
+                              ParsedGamesPayload& out, std::string& err) {
     auto encodePath = [](const std::string& s) {
         std::string out;
         out.reserve(s.size());
         for (unsigned char c : s) {
-            if (c == ' ') { out += "%20"; continue; }
-            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':'
-                || c == '?' || c == '&' || c == '=' || c == '%') {
+            if (c == ' ') {
+                out += "%20";
+                continue;
+            }
+            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':' || c == '?' ||
+                c == '&' || c == '=' || c == '%') {
                 out.push_back(static_cast<char>(c));
             } else {
                 char buf[4];
@@ -632,46 +658,61 @@ static bool parseGamesPayload(const std::string& body,
 
     out.games.clear();
     for (auto& v : arr) {
-        if (v.type != mini::Value::Type::Object) continue;
+        if (v.type != mini::Value::Type::Object) {
+            continue;
+        }
         auto& o = v.object;
         Game g;
 
         auto stripLeadingSlash = [](std::string s) {
-            while (!s.empty() && s.front() == '/') s.erase(s.begin());
+            while (!s.empty() && s.front() == '/') {
+                s.erase(s.begin());
+            }
             return s;
         };
         auto absolutizeUrl = [&](const std::string& url) -> std::string {
-            if (url.empty()) return url;
-        if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) return encodePath(url);
-        if (!serverUrl.empty() && url.front() == '/') {
-            if (serverUrl.back() == '/')
-                return encodePath(serverUrl.substr(0, serverUrl.size() - 1) + url);
-            return encodePath(serverUrl + url);
-        }
-        return encodePath(url);
-    };
+            if (url.empty()) {
+                return url;
+            }
+            if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+                return encodePath(url);
+            }
+            if (!serverUrl.empty() && url.front() == '/') {
+                if (serverUrl.back() == '/') {
+                    return encodePath(serverUrl.substr(0, serverUrl.size() - 1) + url);
+                }
+                return encodePath(serverUrl + url);
+            }
+            return encodePath(url);
+        };
 
-        if (auto it = o.find("id"); it != o.end())
+        if (auto it = o.find("id"); it != o.end()) {
             g.id = valToString(it->second);
+        }
 
-        if (auto it = o.find("name"); it != o.end() && it->second.type == mini::Value::Type::String)
+        if (auto it = o.find("name"); it != o.end() && it->second.type == mini::Value::Type::String) {
             g.title = it->second.str;
+        }
         if (g.title.empty()) {
             auto it = o.find("title");
-            if (it != o.end() && it->second.type == mini::Value::Type::String)
+            if (it != o.end() && it->second.type == mini::Value::Type::String) {
                 g.title = it->second.str;
+            }
         }
 
-        if (auto it = o.find("fs_size_bytes"); it != o.end() && it->second.type == mini::Value::Type::Number)
+        if (auto it = o.find("fs_size_bytes"); it != o.end() && it->second.type == mini::Value::Type::Number) {
             g.sizeBytes = static_cast<uint64_t>(it->second.number);
+        }
         if (g.sizeBytes == 0) {
             auto it = o.find("fs_size");
-            if (it != o.end() && it->second.type == mini::Value::Type::Number)
+            if (it != o.end() && it->second.type == mini::Value::Type::Number) {
                 g.sizeBytes = static_cast<uint64_t>(it->second.number);
+            }
         }
 
-        if (auto it = o.find("fs_name"); it != o.end() && it->second.type == mini::Value::Type::String)
+        if (auto it = o.find("fs_name"); it != o.end() && it->second.type == mini::Value::Type::String) {
             g.fsName = stripLeadingSlash(it->second.str);
+        }
 
         if (auto it = o.find("platform_id"); it != o.end()) {
             g.platformId = valToString(it->second);
@@ -682,106 +723,109 @@ static bool parseGamesPayload(const std::string& body,
         if (auto it = o.find("platform"); it != o.end() && it->second.type == mini::Value::Type::Object) {
             const auto& po = it->second.object;
             if (g.platformId.empty()) {
-                if (auto pid = po.find("id"); pid != po.end()) g.platformId = valToString(pid->second);
+                if (auto pid = po.find("id"); pid != po.end()) {
+                    g.platformId = valToString(pid->second);
+                }
             }
             if (g.platformSlug.empty()) {
-                if (auto pslug = po.find("slug"); pslug != po.end() && pslug->second.type == mini::Value::Type::String)
+                if (auto pslug = po.find("slug");
+                    pslug != po.end() && pslug->second.type == mini::Value::Type::String) {
                     g.platformSlug = pslug->second.str;
+                }
             }
         }
 
-        if (auto it = o.find("path_cover_small"); it != o.end() && it->second.type == mini::Value::Type::String)
+        if (auto it = o.find("path_cover_small"); it != o.end() && it->second.type == mini::Value::Type::String) {
             g.coverUrl = absolutizeUrl(it->second.str);
-        else if (auto it1 = o.find("cover_url"); it1 != o.end() && it1->second.type == mini::Value::Type::String)
+        } else if (auto it1 = o.find("cover_url"); it1 != o.end() && it1->second.type == mini::Value::Type::String) {
             g.coverUrl = absolutizeUrl(it1->second.str);
-        else if (auto it2 = o.find("assets"); it2 != o.end() && it2->second.type == mini::Value::Type::Object) {
+        } else if (auto it2 = o.find("assets"); it2 != o.end() && it2->second.type == mini::Value::Type::Object) {
             auto cov = it2->second.object.find("cover");
-            if (cov != it2->second.object.end() && cov->second.type == mini::Value::Type::String)
+            if (cov != it2->second.object.end() && cov->second.type == mini::Value::Type::String) {
                 g.coverUrl = absolutizeUrl(cov->second.str);
+            }
         }
 
         // If the list API doesn't include per-ROM platform metadata, fall back to the selected platform.
-        if (g.platformId.empty()) g.platformId = platformId;
+        if (g.platformId.empty()) {
+            g.platformId = platformId;
+        }
 
-        if (!g.id.empty()) out.games.push_back(g);
+        if (!g.id.empty()) {
+            out.games.push_back(g);
+        }
     }
 
-    if (!out.totalKnown) out.total = out.games.size();
+    if (!out.totalKnown) {
+        out.total = out.games.size();
+    }
 
     if (!out.games.empty()) {
-        std::string first  = previewText(out.games[0].title);
+        std::string first = previewText(out.games[0].title);
         std::string second = out.games.size() > 1 ? previewText(out.games[1].title) : "";
-        std::string third  = out.games.size() > 2 ? previewText(out.games[2].title) : "";
+        std::string third = out.games.size() > 2 ? previewText(out.games[2].title) : "";
         logLine("Parsed ROMs: " + std::to_string(out.games.size()) + " first=" + first);
-        if (!second.empty()) logLine(" second=" + second);
-        if (!third.empty())  logLine(" third=" + third);
+        if (!second.empty()) {
+            logLine(" second=" + second);
+        }
+        if (!third.empty()) {
+            logLine(" third=" + third);
+        }
     }
 
     return true;
 }
 
 #ifdef UNIT_TEST
-bool parseGamesTest(const std::string& body,
-                    const std::string& platformId,
-                    const std::string& serverUrl,
-                    std::vector<Game>& outGames,
-                    std::string& err)
-{
+bool parseGamesTest(const std::string& body, const std::string& platformId, const std::string& serverUrl,
+                    std::vector<Game>& outGames, std::string& err) {
     ParsedGamesPayload parsed;
     bool ok = parseGamesPayload(body, platformId, serverUrl, parsed, err);
     outGames = std::move(parsed.games);
     return ok;
 }
 
-bool parsePlatformsTest(const std::string& body,
-                        std::vector<Platform>& outPlatforms,
-                        std::string& err)
-{
+bool parsePlatformsTest(const std::string& body, std::vector<Platform>& outPlatforms, std::string& err) {
     Status st;
     bool ok = parsePlatforms(body, st, err);
     outPlatforms = st.platforms;
     return ok;
 }
 
-bool parseIdentifiersDigestTest(const std::string& body,
-                                std::string& outDigest,
-                                std::string& err) {
+bool parseIdentifiersDigestTest(const std::string& body, std::string& outDigest, std::string& err) {
     return parseIdentifiersDigestBody(body, outDigest, err);
 }
 #endif
 
 static std::string buildBasicAuth(const Config& cfg) {
-    if (cfg.username.empty() && cfg.password.empty()) return {};
+    if (cfg.username.empty() && cfg.password.empty()) {
+        return {};
+    }
     return romm::util::base64Encode(cfg.username + ":" + cfg.password);
 }
 
-static std::string buildPlatformRomsQuery(const std::string& serverUrl,
-                                          const std::string& platformId,
-                                          size_t limit,
+static std::string buildPlatformRomsQuery(const std::string& serverUrl, const std::string& platformId, size_t limit,
                                           size_t offset) {
     std::string encodedPlatformId = romm::util::urlEncode(platformId);
     std::ostringstream q;
-    q << serverUrl
-      << "/api/roms?platform_ids=" << encodedPlatformId
-      << "&platform_id=" << encodedPlatformId
+    q << serverUrl << "/api/roms?platform_ids=" << encodedPlatformId << "&platform_id=" << encodedPlatformId
       << "&with_char_index=false"
       << "&with_filter_values=false"
       << "&order_by=name&order_dir=asc"
-      << "&limit=" << limit
-      << "&offset=" << offset;
+      << "&limit=" << limit << "&offset=" << offset;
     return q.str();
 }
 
-bool fetchPlatformsIdentifiersDigest(const Config& cfg,
-                                     std::string& outDigest,
-                                     std::string& outError,
+bool fetchPlatformsIdentifiersDigest(const Config& cfg, std::string& outDigest, std::string& outError,
                                      ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outDigest.clear();
     HttpResponse resp;
     std::string err;
-    if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms/identifiers",
-                              buildBasicAuth(cfg), cfg.httpTimeoutSeconds, resp, err)) {
+    if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms/identifiers", buildBasicAuth(cfg), cfg.httpTimeoutSeconds,
+                              resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
@@ -793,20 +837,19 @@ bool fetchPlatformsIdentifiersDigest(const Config& cfg,
     return true;
 }
 
-bool fetchRomsIdentifiersDigest(const Config& cfg,
-                                const std::string& platformId,
-                                std::string& outDigest,
-                                std::string& outError,
-                                ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+bool fetchRomsIdentifiersDigest(const Config& cfg, const std::string& platformId, std::string& outDigest,
+                                std::string& outError, ErrorInfo* outInfo) {
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outDigest.clear();
     if (platformId.empty()) {
         setApiError(outError, outInfo, "Missing platform id for ROM identifiers probe.", ErrorCategory::Data);
         return false;
     }
     std::string encodedPlatformId = romm::util::urlEncode(platformId);
-    std::string url = cfg.serverUrl + "/api/roms/identifiers?platform_ids=" + encodedPlatformId +
-                      "&platform_id=" + encodedPlatformId;
+    std::string url =
+        cfg.serverUrl + "/api/roms/identifiers?platform_ids=" + encodedPlatformId + "&platform_id=" + encodedPlatformId;
     HttpResponse resp;
     std::string err;
     if (!httpGetJsonWithRetry(url, buildBasicAuth(cfg), cfg.httpTimeoutSeconds, resp, err)) {
@@ -822,13 +865,14 @@ bool fetchRomsIdentifiersDigest(const Config& cfg,
 }
 
 bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     static std::string sLastPlatformsDigest;
     if (!status.platforms.empty()) {
         std::string digest;
         std::string probeErr;
-        if (fetchPlatformsIdentifiersDigest(cfg, digest, probeErr, nullptr) &&
-            !digest.empty() &&
+        if (fetchPlatformsIdentifiersDigest(cfg, digest, probeErr, nullptr) && !digest.empty() &&
             digest == sLastPlatformsDigest) {
             outError.clear();
             logLine("API: platforms unchanged via identifiers probe; reusing in-memory list");
@@ -864,20 +908,19 @@ bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, Er
     return true;
 }
 
-bool fetchGamesPageForPlatform(const Config& cfg,
-                               const std::string& platformId,
-                               size_t offset,
-                               size_t limit,
-                               GamesPage& outPage,
-                               std::string& outError,
-                               ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+bool fetchGamesPageForPlatform(const Config& cfg, const std::string& platformId, size_t offset, size_t limit,
+                               GamesPage& outPage, std::string& outError, ErrorInfo* outInfo) {
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outPage = GamesPage{};
     if (platformId.empty()) {
         setApiError(outError, outInfo, "Missing platform id.", ErrorCategory::Data);
         return false;
     }
-    if (limit == 0) limit = kDefaultApiPageLimit;
+    if (limit == 0) {
+        limit = kDefaultApiPageLimit;
+    }
 
     HttpResponse resp;
     std::string err;
@@ -907,20 +950,14 @@ bool fetchGamesPageForPlatform(const Config& cfg,
         outPage.hasMore = outPage.games.size() >= limit;
     }
 
-    logLine("API: fetched games page offset=" + std::to_string(offset) +
-            " limit=" + std::to_string(limit) +
-            " count=" + std::to_string(outPage.games.size()) +
-            " platform=" + platformId);
+    logLine("API: fetched games page offset=" + std::to_string(offset) + " limit=" + std::to_string(limit) +
+            " count=" + std::to_string(outPage.games.size()) + " platform=" + platformId);
     outError.clear();
     return true;
 }
 
-bool fetchGamesForPlatform(const Config& cfg,
-                           const std::string& platformId,
-                           Status& status,
-                           std::string& outError,
-                           ErrorInfo* outInfo)
-{
+bool fetchGamesForPlatform(const Config& cfg, const std::string& platformId, Status& status, std::string& outError,
+                           ErrorInfo* outInfo) {
     GamesPage page;
     if (!fetchGamesPageForPlatform(cfg, platformId, 0, 10000, page, outError, outInfo)) {
         return false;
@@ -930,14 +967,11 @@ bool fetchGamesForPlatform(const Config& cfg,
     return true;
 }
 
-bool searchGamesRemote(const Config& cfg,
-                       const std::string& platformId,
-                       const std::string& query,
-                       size_t limit,
-                       std::vector<Game>& outGames,
-                       std::string& outError,
-                       ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+bool searchGamesRemote(const Config& cfg, const std::string& platformId, const std::string& query, size_t limit,
+                       std::vector<Game>& outGames, std::string& outError, ErrorInfo* outInfo) {
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outGames.clear();
     if (platformId.empty()) {
         setApiError(outError, outInfo, "Missing platform id for remote search.", ErrorCategory::Data);
@@ -947,18 +981,15 @@ bool searchGamesRemote(const Config& cfg,
         outError.clear();
         return true;
     }
-    if (limit == 0) limit = kDefaultRemoteSearchLimit;
+    if (limit == 0) {
+        limit = kDefaultRemoteSearchLimit;
+    }
 
     std::string encodedPid = romm::util::urlEncode(platformId);
     std::string encodedQ = romm::util::urlEncode(query);
     std::ostringstream url;
-    url << cfg.serverUrl
-        << "/api/search/roms?q=" << encodedQ
-        << "&query=" << encodedQ
-        << "&platform_ids=" << encodedPid
-        << "&platform_id=" << encodedPid
-        << "&limit=" << limit
-        << "&offset=0";
+    url << cfg.serverUrl << "/api/search/roms?q=" << encodedQ << "&query=" << encodedQ << "&platform_ids=" << encodedPid
+        << "&platform_id=" << encodedPid << "&limit=" << limit << "&offset=0";
 
     HttpResponse resp;
     std::string err;
@@ -979,7 +1010,9 @@ bool searchGamesRemote(const Config& cfg,
 }
 
 bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     if (g.id.empty()) {
         setApiError(outError, outInfo, "Game missing id; cannot fetch files.", ErrorCategory::Data);
         return false;
@@ -1009,9 +1042,12 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
         std::string out;
         out.reserve(s.size());
         for (unsigned char c : s) {
-            if (c == ' ') { out += "%20"; continue; }
-            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':'
-                || c == '?' || c == '&' || c == '=' || c == '%') {
+            if (c == ' ') {
+                out += "%20";
+                continue;
+            }
+            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':' || c == '?' ||
+                c == '&' || c == '=' || c == '%') {
                 out.push_back(static_cast<char>(c));
             } else {
                 char buf[4];
@@ -1023,11 +1059,16 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     };
 
     auto absolutizeUrl = [&](const std::string& url) -> std::string {
-        if (url.empty()) return url;
-        if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) return encodePath(url);
+        if (url.empty()) {
+            return url;
+        }
+        if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+            return encodePath(url);
+        }
         if (!cfg.serverUrl.empty() && url.front() == '/') {
-            if (cfg.serverUrl.back() == '/')
+            if (cfg.serverUrl.back() == '/') {
                 return encodePath(cfg.serverUrl.substr(0, cfg.serverUrl.size() - 1) + url);
+            }
             return encodePath(cfg.serverUrl + url);
         }
         return encodePath(url);
@@ -1039,8 +1080,9 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
         g.coverUrl = absolutizeUrl(cov->second.str);
     } else if (auto it2 = obj.find("assets"); it2 != obj.end() && it2->second.type == mini::Value::Type::Object) {
         auto cov = it2->second.object.find("cover");
-        if (cov != it2->second.object.end() && cov->second.type == mini::Value::Type::String)
+        if (cov != it2->second.object.end() && cov->second.type == mini::Value::Type::String) {
             g.coverUrl = absolutizeUrl(cov->second.str);
+        }
     }
 
     auto itf = obj.find("files");
@@ -1057,51 +1099,60 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     int fileCount = 0;
 
     auto stripLeadingSlash = [](std::string s) {
-        while (!s.empty() && s.front() == '/') s.erase(s.begin());
+        while (!s.empty() && s.front() == '/') {
+            s.erase(s.begin());
+        }
         return s;
     };
 
     for (auto& f : itf->second.array) {
-        if (f.type != mini::Value::Type::Object) continue;
+        if (f.type != mini::Value::Type::Object) {
+            continue;
+        }
         const auto& fo = f.object;
         ++fileCount;
 
         std::string fname;
-        if (auto n = fo.find("file_name"); n != fo.end() && n->second.type == mini::Value::Type::String)
+        if (auto n = fo.find("file_name"); n != fo.end() && n->second.type == mini::Value::Type::String) {
             fname = n->second.str;
-        else if (auto n2 = fo.find("name"); n2 != fo.end() && n2->second.type == mini::Value::Type::String)
+        } else if (auto n2 = fo.find("name"); n2 != fo.end() && n2->second.type == mini::Value::Type::String) {
             fname = n2->second.str;
-        else if (auto n3 = fo.find("full_path"); n3 != fo.end() && n3->second.type == mini::Value::Type::String)
+        } else if (auto n3 = fo.find("full_path"); n3 != fo.end() && n3->second.type == mini::Value::Type::String) {
             fname = n3->second.str;
+        }
         fname = stripLeadingSlash(fname);
 
         std::string fid;
         if (auto idit = fo.find("id"); idit != fo.end()) {
-            if (idit->second.type == mini::Value::Type::Number)
+            if (idit->second.type == mini::Value::Type::Number) {
                 fid = std::to_string(static_cast<uint64_t>(idit->second.number));
-            else if (idit->second.type == mini::Value::Type::String)
+            } else if (idit->second.type == mini::Value::Type::String) {
                 fid = idit->second.str;
+            }
         }
 
         uint64_t fsize = 0;
-        if (auto sz = fo.find("file_size_bytes"); sz != fo.end() && sz->second.type == mini::Value::Type::Number)
+        if (auto sz = fo.find("file_size_bytes"); sz != fo.end() && sz->second.type == mini::Value::Type::Number) {
             fsize = static_cast<uint64_t>(sz->second.number);
-        else if (auto sz2 = fo.find("size_bytes"); sz2 != fo.end() && sz2->second.type == mini::Value::Type::Number)
+        } else if (auto sz2 = fo.find("size_bytes"); sz2 != fo.end() && sz2->second.type == mini::Value::Type::Number) {
             fsize = static_cast<uint64_t>(sz2->second.number);
-        else if (auto sz3 = fo.find("size"); sz3 != fo.end()) {
-            if (sz3->second.type == mini::Value::Type::Number)
+        } else if (auto sz3 = fo.find("size"); sz3 != fo.end()) {
+            if (sz3->second.type == mini::Value::Type::Number) {
                 fsize = static_cast<uint64_t>(sz3->second.number);
-            else if (sz3->second.type == mini::Value::Type::String)
+            } else if (sz3->second.type == mini::Value::Type::String) {
                 fsize = std::strtoull(sz3->second.str.c_str(), nullptr, 10);
+            }
         }
 
         std::string fpath;
-        if (auto p = fo.find("path"); p != fo.end() && p->second.type == mini::Value::Type::String)
+        if (auto p = fo.find("path"); p != fo.end() && p->second.type == mini::Value::Type::String) {
             fpath = stripLeadingSlash(p->second.str);
+        }
 
         std::string category;
-        if (auto c = fo.find("category"); c != fo.end() && c->second.type == mini::Value::Type::String)
+        if (auto c = fo.find("category"); c != fo.end() && c->second.type == mini::Value::Type::String) {
             category = c->second.str;
+        }
 
         std::string downloadUrlField;
         if (auto dl = fo.find("download_url"); dl != fo.end() && dl->second.type == mini::Value::Type::String) {
@@ -1127,28 +1178,31 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
         g.files.push_back(rf);
 
         std::string lower = fname;
-        for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (auto& c : lower) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
         bool preferredExt = (lower.size() >= 4) &&
                             (lower.rfind(".xci") != std::string::npos || lower.rfind(".nsp") != std::string::npos);
-        bool bestIsPreferred = (!bestName.empty() &&
-                                (bestName.rfind(".xci") != std::string::npos || bestName.rfind(".nsp") != std::string::npos));
+        bool bestIsPreferred = (!bestName.empty() && (bestName.rfind(".xci") != std::string::npos ||
+                                                      bestName.rfind(".nsp") != std::string::npos));
 
         bool better = false;
         if (preferredExt) {
-            if (!bestIsPreferred || fsize > bestSize) better = true;
+            if (!bestIsPreferred || fsize > bestSize) {
+                better = true;
+            }
         } else if (bestName.empty() || (!bestIsPreferred && fsize > bestSize)) {
             better = true;
         }
 
         if (better) {
             bestName = fname;
-            bestId   = fid;
+            bestId = fid;
             bestSize = fsize;
             bestDownloadUrl = finalUrl;
         }
 
-        logDebug("files[] entry: name=" + fname + " id=" + fid +
-                 " size=" + std::to_string(fsize), "API");
+        logDebug("files[] entry: name=" + fname + " id=" + fid + " size=" + std::to_string(fsize), "API");
     }
 
     if (g.files.empty()) {
@@ -1161,8 +1215,9 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
         g.fileId = bestId;
         g.sizeBytes = bestSize;
         g.downloadUrl = bestDownloadUrl;
-        logInfo("Selected file via files[] id=" + bestId + " name=" + bestName +
-                " size=" + std::to_string(bestSize) + " for " + g.title, "API");
+        logInfo("Selected file via files[] id=" + bestId + " name=" + bestName + " size=" + std::to_string(bestSize) +
+                    " for " + g.title,
+                "API");
     } else {
         logInfo("No preferred (.xci/.nsp) file found; bundle selection will use full files list.", "API");
     }
@@ -1170,24 +1225,30 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     return true;
 }
 
-bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData, std::string& outError,
+                 ErrorInfo* outInfo) {
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     std::string auth;
     if (!cfg.username.empty() || !cfg.password.empty()) {
         auth = romm::util::base64Encode(cfg.username + ":" + cfg.password);
     }
     HttpResponse resp;
     std::string err;
-    std::vector<std::pair<std::string,std::string>> headers;
+    std::vector<std::pair<std::string, std::string>> headers;
     headers.emplace_back("Accept", "*/*");
-    if (!auth.empty()) headers.emplace_back("Authorization", "Basic " + auth);
+    if (!auth.empty()) {
+        headers.emplace_back("Authorization", "Basic " + auth);
+    }
     if (!httpRequest("GET", url, headers, cfg.httpTimeoutSeconds, resp, err)) {
         setApiError(outError, outInfo, err, ErrorCategory::Network);
         return false;
     }
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
         setApiError(outError, outInfo,
-                    "HTTP " + std::to_string(resp.statusCode) + (resp.statusText.empty() ? "" : (" " + resp.statusText)),
+                    "HTTP " + std::to_string(resp.statusCode) +
+                        (resp.statusText.empty() ? "" : (" " + resp.statusText)),
                     ErrorCategory::Http);
         return false;
     }

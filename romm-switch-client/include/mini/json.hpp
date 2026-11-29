@@ -25,18 +25,26 @@ struct Value {
 };
 
 inline void skip_ws(const std::string& s, size_t& i) {
-    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) i++;
+    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) {
+        i++;
+    }
 }
 
 inline bool parse_string(const std::string& s, size_t& i, std::string& out) {
-    if (s[i] != '"') return false;
-    i++; out.clear();
+    if (s[i] != '"') {
+        return false;
+    }
+    i++;
+    out.clear();
     while (i < s.size()) {
         char c = s[i++];
         if (c == '\\' && i < s.size()) {
             char esc = s[i++];
-            if (esc == 'n') out.push_back('\n');
-            else out.push_back(esc);
+            if (esc == 'n') {
+                out.push_back('\n');
+            } else {
+                out.push_back(esc);
+            }
         } else if (c == '"') {
             return true;
         } else {
@@ -51,7 +59,9 @@ inline bool parse_array(const std::string& s, size_t& i, Array& out);
 
 inline bool parse_value(const std::string& s, size_t& i, Value& out) {
     skip_ws(s, i);
-    if (i >= s.size()) return false;
+    if (i >= s.size()) {
+        return false;
+    }
     if (s[i] == '"') {
         out.type = Value::Type::String;
         return parse_string(s, i, out.str);
@@ -60,22 +70,33 @@ inline bool parse_value(const std::string& s, size_t& i, Value& out) {
         size_t start = i;
         while (i < s.size()) {
             char c = s[i];
-            if (std::isdigit(static_cast<unsigned char>(c)) || c=='-' || c=='+' || c=='.' || c=='e' || c=='E') {
+            if (std::isdigit(static_cast<unsigned char>(c)) || c == '-' || c == '+' || c == '.' || c == 'e' ||
+                c == 'E') {
                 i++;
-            } else break;
+            } else {
+                break;
+            }
         }
         out.type = Value::Type::Number;
         out.number = std::strtoll(s.substr(start, i - start).c_str(), nullptr, 10);
         return true;
     }
     if (s.compare(i, 4, "true") == 0) {
-        out.type = Value::Type::Bool; out.boolean = true; i += 4; return true;
+        out.type = Value::Type::Bool;
+        out.boolean = true;
+        i += 4;
+        return true;
     }
     if (s.compare(i, 5, "false") == 0) {
-        out.type = Value::Type::Bool; out.boolean = false; i += 5; return true;
+        out.type = Value::Type::Bool;
+        out.boolean = false;
+        i += 5;
+        return true;
     }
     if (s.compare(i, 4, "null") == 0) {
-        out.type = Value::Type::Null; i += 4; return true;
+        out.type = Value::Type::Null;
+        i += 4;
+        return true;
     }
     if (s[i] == '{') {
         out.type = Value::Type::Object;
@@ -90,38 +111,62 @@ inline bool parse_value(const std::string& s, size_t& i, Value& out) {
 
 inline bool parse_object(const std::string& s, size_t& i, Object& out) {
     skip_ws(s, i);
-    if (i >= s.size() || s[i] != '{') return false;
+    if (i >= s.size() || s[i] != '{') {
+        return false;
+    }
     i++;
     skip_ws(s, i);
     while (i < s.size() && s[i] != '}') {
         std::string key;
-        if (!parse_string(s, i, key)) return false;
+        if (!parse_string(s, i, key)) {
+            return false;
+        }
         skip_ws(s, i);
-        if (i >= s.size() || s[i] != ':') return false;
+        if (i >= s.size() || s[i] != ':') {
+            return false;
+        }
         i++;
         Value v;
-        if (!parse_value(s, i, v)) return false;
+        if (!parse_value(s, i, v)) {
+            return false;
+        }
         out[key] = v;
         skip_ws(s, i);
-        if (i < s.size() && s[i] == ',') { i++; skip_ws(s, i); }
+        if (i < s.size() && s[i] == ',') {
+            i++;
+            skip_ws(s, i);
+        }
     }
-    if (i < s.size() && s[i] == '}') { i++; return true; }
+    if (i < s.size() && s[i] == '}') {
+        i++;
+        return true;
+    }
     return false;
 }
 
 inline bool parse_array(const std::string& s, size_t& i, Array& out) {
     skip_ws(s, i);
-    if (i >= s.size() || s[i] != '[') return false;
+    if (i >= s.size() || s[i] != '[') {
+        return false;
+    }
     i++;
     skip_ws(s, i);
     while (i < s.size() && s[i] != ']') {
         Value v;
-        if (!parse_value(s, i, v)) return false;
+        if (!parse_value(s, i, v)) {
+            return false;
+        }
         out.push_back(std::move(v));
         skip_ws(s, i);
-        if (i < s.size() && s[i] == ',') { i++; skip_ws(s, i); }
+        if (i < s.size() && s[i] == ',') {
+            i++;
+            skip_ws(s, i);
+        }
     }
-    if (i < s.size() && s[i] == ']') { i++; return true; }
+    if (i < s.size() && s[i] == ']') {
+        i++;
+        return true;
+    }
     return false;
 }
 

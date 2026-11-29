@@ -17,7 +17,9 @@ int main(int argc, char* argv[]) {
         padUpdate(&pad);
         u64 kDown = padGetButtonsDown(&pad);
 
-        if (kDown & HidNpadButton_Plus) break;
+        if (kDown & HidNpadButton_Plus) {
+            break;
+        }
 
         consoleUpdate(NULL);
     }

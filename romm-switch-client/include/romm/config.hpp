@@ -28,7 +28,7 @@ struct Config {
     // Optional URL to fetch ~10MB for a quick throughput estimate; blank to skip.
     std::string speedTestUrl;
     // Platform prefs source selection
-    std::string platformPrefsMode{"auto"};      // auto | sd | romfs
+    std::string platformPrefsMode{"auto"}; // auto | sd | romfs
     std::string platformPrefsPathSd{"sdmc:/switch/SwitchRomM/platform_prefs.json"};
     std::string platformPrefsPathRomfs{"romfs:/platform_prefs.json"};
 };

@@ -10,7 +10,7 @@ namespace romm {
 struct ManifestPart {
     int index{0};
     uint64_t size{0};
-    std::string sha256; // optional
+    std::string sha256;    // optional
     bool completed{false}; // true if part finished and flushed
 };
 
@@ -39,8 +39,7 @@ struct ResumePlan {
     uint64_t partialBytes{0};
 };
 
-ResumePlan planResume(const Manifest& m,
-                      const std::vector<std::pair<int, uint64_t>>& observedParts);
+ResumePlan planResume(const Manifest& m, const std::vector<std::pair<int, uint64_t>>& observedParts);
 
 // Check if an existing manifest matches the requested game/size/partSize.
 bool manifestCompatible(const Manifest& m, const Game& g, uint64_t expectedTotalSize, uint64_t expectedPartSize);

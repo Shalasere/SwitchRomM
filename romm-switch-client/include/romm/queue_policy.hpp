@@ -11,10 +11,14 @@ inline bool canEnqueueGame(const Status& status, const Game& game) {
     const std::string& id = game.id;
     std::lock_guard<std::mutex> lock(status.mutex);
     for (const auto& qi : status.downloadQueue) {
-        if (qi.game.id == id) return false;
+        if (qi.game.id == id) {
+            return false;
+        }
     }
     for (const auto& qi : status.downloadHistory) {
-        if (qi.game.id == id && qi.state == QueueState::Completed) return false;
+        if (qi.game.id == id && qi.state == QueueState::Completed) {
+            return false;
+        }
     }
     return true;
 }

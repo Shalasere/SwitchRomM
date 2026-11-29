@@ -9,7 +9,10 @@ TEST_CASE("parseHttpUrl variants (legacy runner parity)") {
     REQUIRE(port == "8080");
     REQUIRE(path == "/path?x=1");
 
-    host.clear(); port.clear(); path.clear(); err.clear();
+    host.clear();
+    port.clear();
+    path.clear();
+    err.clear();
     ok = romm::parseHttpUrl("https://good.com", host, port, path, err);
     REQUIRE(ok);
     REQUIRE(host == "good.com");

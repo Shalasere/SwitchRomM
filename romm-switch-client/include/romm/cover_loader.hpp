@@ -28,7 +28,8 @@ struct CoverResult {
 // via a callback so tests can stub it.
 class CoverLoader {
 public:
-    using FetchFn = bool(*)(const std::string& url, const Config& cfg, std::vector<unsigned char>& outData, std::string& err);
+    using FetchFn = bool (*)(const std::string& url, const Config& cfg, std::vector<unsigned char>& outData,
+                             std::string& err);
 
     CoverLoader();
     ~CoverLoader();

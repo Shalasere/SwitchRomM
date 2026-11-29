@@ -7,9 +7,7 @@
 
 namespace {
 
-romm::QueueItem makeQueueItem(const std::string& id,
-                              const std::string& title,
-                              const std::string& slug,
+romm::QueueItem makeQueueItem(const std::string& id, const std::string& title, const std::string& slug,
                               const std::string& fsName) {
     romm::QueueItem qi;
     qi.state = romm::QueueState::Pending;

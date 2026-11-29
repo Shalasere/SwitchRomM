@@ -8,13 +8,12 @@
 namespace romm {
 
 namespace {
-void setConfigError(std::string& outError,
-                    ErrorInfo* outInfo,
-                    const std::string& detail,
-                    ErrorCode code,
+void setConfigError(std::string& outError, ErrorInfo* outInfo, const std::string& detail, ErrorCode code,
                     const char* userMessage) {
     outError = detail;
-    if (!outInfo) return;
+    if (!outInfo) {
+        return;
+    }
     outInfo->category = ErrorCategory::Config;
     outInfo->code = code;
     outInfo->httpStatus = 0;
@@ -22,10 +21,12 @@ void setConfigError(std::string& outError,
     outInfo->userMessage = userMessage;
     outInfo->detail = detail;
 }
-}
+} // namespace
 
 static std::string toLower(std::string s) {
-    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (auto& c : s) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
     return s;
 }
 
@@ -34,9 +35,13 @@ static bool hasSupportedHttpScheme(const std::string& url) {
 }
 
 static void trim(std::string& s) {
-    while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
+    while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) {
+        s.pop_back();
+    }
     size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) i++;
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) {
+        i++;
+    }
     s = s.substr(i);
 }
 
@@ -48,7 +53,9 @@ static void trim(std::string& s) {
 // - For quoted values: capture the quoted string and ignore any trailing " #..." / " ;...".
 static void stripInlineComment(std::string& val) {
     trim(val);
-    if (val.empty()) return;
+    if (val.empty()) {
+        return;
+    }
 
     if (val.front() == '"') {
         // Parse a simple quoted value with basic backslash escaping.
@@ -84,7 +91,9 @@ static void stripInlineComment(std::string& val) {
         char c = val[i];
         if ((c == '#' || c == ';') && i > 0 && std::isspace(static_cast<unsigned char>(val[i - 1]))) {
             size_t cut = i;
-            while (cut > 0 && std::isspace(static_cast<unsigned char>(val[cut - 1]))) cut--;
+            while (cut > 0 && std::isspace(static_cast<unsigned char>(val[cut - 1]))) {
+                cut--;
+            }
             val = val.substr(0, cut);
             trim(val);
             return;
@@ -96,44 +105,68 @@ static bool parseEnvStream(std::istream& in, Config& outCfg) {
     std::string line;
     while (std::getline(in, line)) {
         trim(line);
-        if (line.empty()) continue;
+        if (line.empty()) {
+            continue;
+        }
 
         // Allow common "export KEY=VALUE" style lines.
         if (line.rfind("export ", 0) == 0) {
             line = line.substr(7);
             trim(line);
-            if (line.empty()) continue;
+            if (line.empty()) {
+                continue;
+            }
         }
 
-        if (line[0] == '#' || line[0] == ';') continue;
+        if (line[0] == '#' || line[0] == ';') {
+            continue;
+        }
         auto pos = line.find('=');
-        if (pos == std::string::npos) continue;
+        if (pos == std::string::npos) {
+            continue;
+        }
         std::string key = toLower(line.substr(0, pos));
         std::string val = line.substr(pos + 1);
-        trim(key); trim(val);
+        trim(key);
+        trim(val);
         stripInlineComment(val);
-        if (key == "server_url") outCfg.serverUrl = val;
-        else if (key == "api_token") outCfg.apiToken = val;
-        else if (key == "username") outCfg.username = val;
-        else if (key == "password") outCfg.password = val;
-        else if (key == "platform") outCfg.platform = val;
-        else if (key == "download_dir") outCfg.downloadDir = val;
-        else if (key == "http_timeout_seconds") outCfg.httpTimeoutSeconds = std::atoi(val.c_str());
-        else if (key == "fat32_safe") {
+        if (key == "server_url") {
+            outCfg.serverUrl = val;
+        } else if (key == "api_token") {
+            outCfg.apiToken = val;
+        } else if (key == "username") {
+            outCfg.username = val;
+        } else if (key == "password") {
+            outCfg.password = val;
+        } else if (key == "platform") {
+            outCfg.platform = val;
+        } else if (key == "download_dir") {
+            outCfg.downloadDir = val;
+        } else if (key == "http_timeout_seconds") {
+            outCfg.httpTimeoutSeconds = std::atoi(val.c_str());
+        } else if (key == "fat32_safe") {
             std::string v = toLower(val);
             outCfg.fat32Safe = (v == "1" || v == "true" || v == "yes");
-        } else if (key == "log_level") outCfg.logLevel = toLower(val);
-        else if (key == "speed_test_url") outCfg.speedTestUrl = val;
-        else if (key == "platform_prefs_mode") outCfg.platformPrefsMode = val;
-        else if (key == "platform_prefs_sd") outCfg.platformPrefsPathSd = val;
-        else if (key == "platform_prefs_romfs") outCfg.platformPrefsPathRomfs = val;
+        } else if (key == "log_level") {
+            outCfg.logLevel = toLower(val);
+        } else if (key == "speed_test_url") {
+            outCfg.speedTestUrl = val;
+        } else if (key == "platform_prefs_mode") {
+            outCfg.platformPrefsMode = val;
+        } else if (key == "platform_prefs_sd") {
+            outCfg.platformPrefsPathSd = val;
+        } else if (key == "platform_prefs_romfs") {
+            outCfg.platformPrefsPathRomfs = val;
+        }
     }
     return true;
 }
 
 static bool parseEnv(const std::string& path, Config& outCfg) {
     std::ifstream f(path);
-    if (!f) return false;
+    if (!f) {
+        return false;
+    }
     return parseEnvStream(f, outCfg);
 }
 
@@ -142,8 +175,12 @@ constexpr int kConfigSchemaCurrent = 1;
 
 static void aliasKeyIfMissing(mini::Object& obj, const char* from, const char* to) {
     auto fromIt = obj.find(from);
-    if (fromIt == obj.end()) return;
-    if (obj.find(to) != obj.end()) return;
+    if (fromIt == obj.end()) {
+        return;
+    }
+    if (obj.find(to) != obj.end()) {
+        return;
+    }
     obj[to] = fromIt->second;
 }
 
@@ -183,7 +220,9 @@ static void migrateSchema0To1(mini::Object& obj) {
 static bool readSchemaVersion(const mini::Object& obj, int& outVersion, std::string& outError) {
     outVersion = kConfigSchemaLegacy; // missing schema_version implies legacy schema.
     auto it = obj.find("schema_version");
-    if (it == obj.end()) return true;
+    if (it == obj.end()) {
+        return true;
+    }
     if (it->second.type != mini::Value::Type::Number) {
         outError = "Invalid config JSON: schema_version must be a number.";
         return false;
@@ -198,8 +237,8 @@ static bool readSchemaVersion(const mini::Object& obj, int& outVersion, std::str
 
 static bool migrateSchema(mini::Object& obj, int& schemaVersion, std::string& outError) {
     if (schemaVersion > kConfigSchemaCurrent) {
-        outError = "Unsupported config schema_version " + std::to_string(schemaVersion) +
-                   "; max supported is " + std::to_string(kConfigSchemaCurrent) + ".";
+        outError = "Unsupported config schema_version " + std::to_string(schemaVersion) + "; max supported is " +
+                   std::to_string(kConfigSchemaCurrent) + ".";
         return false;
     }
 
@@ -255,7 +294,9 @@ static bool parseJsonObject(mini::Object& obj, Config& outCfg, std::string& outE
     {
         std::string lvl;
         getStr("log_level", lvl);
-        if (!lvl.empty()) outCfg.logLevel = toLower(lvl);
+        if (!lvl.empty()) {
+            outCfg.logLevel = toLower(lvl);
+        }
     }
     getStr("speed_test_url", outCfg.speedTestUrl);
     getStr("platform_prefs_mode", outCfg.platformPrefsMode);
@@ -266,7 +307,9 @@ static bool parseJsonObject(mini::Object& obj, Config& outCfg, std::string& outE
 
 static bool parseJson(const std::string& path, Config& outCfg, std::string& outError) {
     std::ifstream file(path, std::ios::in | std::ios::binary);
-    if (!file) return false;
+    if (!file) {
+        return false;
+    }
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     mini::Object obj;
     if (!mini::parse(content, obj)) {
@@ -280,7 +323,9 @@ static bool parseJson(const std::string& path, Config& outCfg, std::string& outE
 }
 
 bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outError.clear();
     const std::string envPath = "sdmc:/switch/romm_switch_client/.env";
     const std::string jsonPath = "sdmc:/switch/romm_switch_client/config.json";
@@ -289,19 +334,15 @@ bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
     bool jsonTried = parseJson(jsonPath, outCfg, outError);
 
     if (!envTried && !jsonTried) {
-        setConfigError(outError, outInfo,
-                       "Missing config: place .env at sdmc:/switch/romm_switch_client/.env",
-                       ErrorCode::ConfigMissing,
-                       "Configuration file is missing.");
+        setConfigError(outError, outInfo, "Missing config: place .env at sdmc:/switch/romm_switch_client/.env",
+                       ErrorCode::ConfigMissing, "Configuration file is missing.");
         return false;
     }
 
     if (outCfg.serverUrl.empty() || outCfg.downloadDir.empty()) {
         if (outError.empty()) {
-            setConfigError(outError, outInfo,
-                           "Config missing server_url or download_dir.",
-                           ErrorCode::MissingRequiredField,
-                           "Required config field is missing.");
+            setConfigError(outError, outInfo, "Config missing server_url or download_dir.",
+                           ErrorCode::MissingRequiredField, "Required config field is missing.");
         } else if (outInfo) {
             *outInfo = classifyError(outError, ErrorCategory::Config);
         }
@@ -309,10 +350,8 @@ bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
     }
 
     if (!hasSupportedHttpScheme(outCfg.serverUrl)) {
-        setConfigError(outError, outInfo,
-                       "server_url must start with http:// or https://.",
-                       ErrorCode::ConfigUnsupported,
-                       "Server URL must use http or https.");
+        setConfigError(outError, outInfo, "server_url must start with http:// or https://.",
+                       ErrorCode::ConfigUnsupported, "Server URL must use http or https.");
         return false;
     }
 
@@ -322,37 +361,37 @@ bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
 
 #ifdef UNIT_TEST
 bool parseEnvString(const std::string& contents, Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outError.clear();
     outCfg = Config{};
     // Force required fields to be explicitly provided in tests.
     outCfg.downloadDir.clear();
     std::istringstream iss(contents);
     if (!parseEnvStream(iss, outCfg)) {
-        setConfigError(outError, outInfo, "Failed to parse env string",
-                       ErrorCode::ConfigInvalid,
+        setConfigError(outError, outInfo, "Failed to parse env string", ErrorCode::ConfigInvalid,
                        "Configuration format is invalid.");
         return false;
     }
     // mimic normal flow: basic validation
     if (outCfg.serverUrl.empty() || outCfg.downloadDir.empty()) {
-        setConfigError(outError, outInfo, "Config missing server_url or download_dir.",
-                       ErrorCode::MissingRequiredField,
+        setConfigError(outError, outInfo, "Config missing server_url or download_dir.", ErrorCode::MissingRequiredField,
                        "Required config field is missing.");
         return false;
     }
     if (!hasSupportedHttpScheme(outCfg.serverUrl)) {
-        setConfigError(outError, outInfo,
-                       "server_url must start with http:// or https://.",
-                       ErrorCode::ConfigUnsupported,
-                       "Server URL must use http or https.");
+        setConfigError(outError, outInfo, "server_url must start with http:// or https://.",
+                       ErrorCode::ConfigUnsupported, "Server URL must use http or https.");
         return false;
     }
     return true;
 }
 
 bool parseJsonString(const std::string& contents, Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) *outInfo = ErrorInfo{};
+    if (outInfo) {
+        *outInfo = ErrorInfo{};
+    }
     outError.clear();
     outCfg = Config{};
     // Force required fields to be explicitly provided in tests.
@@ -360,26 +399,24 @@ bool parseJsonString(const std::string& contents, Config& outCfg, std::string& o
 
     mini::Object obj;
     if (!mini::parse(contents, obj)) {
-        setConfigError(outError, outInfo, "Invalid config JSON.",
-                       ErrorCode::ConfigInvalid,
+        setConfigError(outError, outInfo, "Invalid config JSON.", ErrorCode::ConfigInvalid,
                        "Configuration format is invalid.");
         return false;
     }
     if (!parseJsonObject(obj, outCfg, outError)) {
-        if (outInfo) *outInfo = classifyError(outError, ErrorCategory::Config);
+        if (outInfo) {
+            *outInfo = classifyError(outError, ErrorCategory::Config);
+        }
         return false;
     }
     if (outCfg.serverUrl.empty() || outCfg.downloadDir.empty()) {
-        setConfigError(outError, outInfo, "Config missing server_url or download_dir.",
-                       ErrorCode::MissingRequiredField,
+        setConfigError(outError, outInfo, "Config missing server_url or download_dir.", ErrorCode::MissingRequiredField,
                        "Required config field is missing.");
         return false;
     }
     if (!hasSupportedHttpScheme(outCfg.serverUrl)) {
-        setConfigError(outError, outInfo,
-                       "server_url must start with http:// or https://.",
-                       ErrorCode::ConfigUnsupported,
-                       "Server URL must use http or https.");
+        setConfigError(outError, outInfo, "server_url must start with http:// or https://.",
+                       ErrorCode::ConfigUnsupported, "Server URL must use http or https.");
         return false;
     }
     return true;

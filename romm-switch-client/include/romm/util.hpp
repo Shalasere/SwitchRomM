@@ -20,8 +20,12 @@ inline std::string base64Encode(const std::string& in) {
             valb -= 6;
         }
     }
-    if (valb > -6) out.push_back(tbl[((val << 8) >> (valb + 8)) & 0x3F]);
-    while (out.size() % 4) out.push_back('=');
+    if (valb > -6) {
+        out.push_back(tbl[((val << 8) >> (valb + 8)) & 0x3F]);
+    }
+    while (out.size() % 4) {
+        out.push_back('=');
+    }
     return out;
 }
 
@@ -31,15 +35,17 @@ inline std::string urlEncode(const std::string& in) {
         if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
             oss << c;
         } else {
-            oss << '%' << std::uppercase << std::hex << std::setw(2) << std::setfill('0') << (int)c
-                << std::nouppercase << std::dec;
+            oss << '%' << std::uppercase << std::hex << std::setw(2) << std::setfill('0') << (int)c << std::nouppercase
+                << std::dec;
         }
     }
     return oss.str();
 }
 
 inline std::string ellipsize(const std::string& s, size_t maxlen) {
-    if (s.size() <= maxlen) return s;
+    if (s.size() <= maxlen) {
+        return s;
+    }
     return s.substr(0, maxlen) + "...";
 }
 

@@ -24,6 +24,7 @@ struct QueueItem {
     std::string error;
 
     QueueItem() = default;
+
     QueueItem(const Game& g, QueueState s, const std::string& errStr = std::string())
         : game(g), state(s), error(errStr) {}
 };
@@ -42,13 +43,22 @@ struct Status {
     bool validCredentials{false};
 
     // Current UI/view state
-    enum class View { PLATFORMS, ROMS, DETAIL, QUEUE, ERROR, DOWNLOADING, DIAGNOSTICS, UPDATER } currentView{View::PLATFORMS};
+    enum class View {
+        PLATFORMS,
+        ROMS,
+        DETAIL,
+        QUEUE,
+        ERROR,
+        DOWNLOADING,
+        DIAGNOSTICS,
+        UPDATER
+    } currentView{View::PLATFORMS};
 
     // Data loaded from API
     std::vector<Platform> platforms;
-    std::vector<Game> roms;      // active (filtered/sorted) list used by UI
-    std::vector<Game> romsAll;   // master list fetched from server for indexing
-    uint64_t romsRevision{0}; // bump when `roms` changes to let UI caches avoid O(N) per-frame rebuilds
+    std::vector<Game> roms;    // active (filtered/sorted) list used by UI
+    std::vector<Game> romsAll; // master list fetched from server for indexing
+    uint64_t romsRevision{0};  // bump when `roms` changes to let UI caches avoid O(N) per-frame rebuilds
     uint64_t romsAllRevision{0};
     std::string romSearchQuery;
     RomFilter romFilter{RomFilter::All};
@@ -65,16 +75,16 @@ struct Status {
     std::string currentPlatformId;
     std::string currentPlatformSlug;
     std::string currentPlatformName;
-    std::vector<View> navStack; // simple stack for PLATFORMS -> ROMS -> DETAIL navigation
-    View prevQueueView{View::ROMS}; // where to return when leaving queue
+    std::vector<View> navStack;                // simple stack for PLATFORMS -> ROMS -> DETAIL navigation
+    View prevQueueView{View::ROMS};            // where to return when leaving queue
     View prevDiagnosticsView{View::PLATFORMS}; // where to return when leaving diagnostics
-    View prevUpdaterView{View::PLATFORMS}; // where to return when leaving updater
+    View prevUpdaterView{View::PLATFORMS};     // where to return when leaving updater
 
     // Download queue and progress
     std::vector<QueueItem> downloadQueue;
     std::vector<QueueItem> downloadHistory; // completed/failed items for UI display
-    uint64_t downloadQueueRevision{0};   // bump when queue contents or states change
-    uint64_t downloadHistoryRevision{0}; // bump when history changes
+    uint64_t downloadQueueRevision{0};      // bump when queue contents or states change
+    uint64_t downloadHistoryRevision{0};    // bump when history changes
     std::atomic<size_t> currentDownloadIndex{0};
     std::atomic<size_t> currentDownloadFileCount{0};
     std::atomic<uint64_t> currentDownloadSize{0};

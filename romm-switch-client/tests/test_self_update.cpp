@@ -11,12 +11,16 @@ namespace {
 
 static std::string readAll(const std::string& path) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return {};
+    if (!f) {
+        return {};
+    }
     std::string out;
     char buf[4096];
     for (;;) {
         size_t n = std::fread(buf, 1, sizeof(buf), f);
-        if (n == 0) break;
+        if (n == 0) {
+            break;
+        }
         out.append(buf, buf + n);
     }
     std::fclose(f);
@@ -36,7 +40,9 @@ static std::filesystem::path makeTempDir() {
     for (int i = 0; i < 1000; ++i) {
         auto p = base / ("romm_self_update_test_" + std::to_string(std::rand()) + "_" + std::to_string(i));
         std::error_code ec;
-        if (std::filesystem::create_directories(p, ec)) return p;
+        if (std::filesystem::create_directories(p, ec)) {
+            return p;
+        }
     }
     // Fall back; test run will fail if we can't create directories.
     auto p = base / "romm_self_update_test_fallback";
@@ -47,10 +53,8 @@ static std::filesystem::path makeTempDir() {
 } // namespace
 
 TEST_CASE("self_update: canonicalSelfNroPath enforces sdmc:/switch/.nro") {
-    REQUIRE(romm::canonicalSelfNroPath("") ==
-            "sdmc:/switch/romm_switch_client/romm-switch-client.nro");
-    REQUIRE(romm::canonicalSelfNroPath("sdmc:/switch/foo/bar.nro") ==
-            "sdmc:/switch/foo/bar.nro");
+    REQUIRE(romm::canonicalSelfNroPath("") == "sdmc:/switch/romm_switch_client/romm-switch-client.nro");
+    REQUIRE(romm::canonicalSelfNroPath("sdmc:/switch/foo/bar.nro") == "sdmc:/switch/foo/bar.nro");
     REQUIRE(romm::canonicalSelfNroPath("sdmc:/romm_cache/bar.nro") ==
             "sdmc:/switch/romm_switch_client/romm-switch-client.nro");
     REQUIRE(romm::canonicalSelfNroPath("romfs:/romm-switch-client.nro") ==
@@ -58,12 +62,9 @@ TEST_CASE("self_update: canonicalSelfNroPath enforces sdmc:/switch/.nro") {
 }
 
 TEST_CASE("self_update: computeUpdateDirFromDownloadDir") {
-    REQUIRE(romm::computeUpdateDirFromDownloadDir("") ==
-            "sdmc:/switch/romm_switch_client/app_update");
-    REQUIRE(romm::computeUpdateDirFromDownloadDir("sdmc:/romm_cache") ==
-            "sdmc:/romm_cache/app_update");
-    REQUIRE(romm::computeUpdateDirFromDownloadDir("sdmc:/romm_cache/") ==
-            "sdmc:/romm_cache/app_update");
+    REQUIRE(romm::computeUpdateDirFromDownloadDir("") == "sdmc:/switch/romm_switch_client/app_update");
+    REQUIRE(romm::computeUpdateDirFromDownloadDir("sdmc:/romm_cache") == "sdmc:/romm_cache/app_update");
+    REQUIRE(romm::computeUpdateDirFromDownloadDir("sdmc:/romm_cache/") == "sdmc:/romm_cache/app_update");
 }
 
 TEST_CASE("self_update: fileLooksLikeNro accepts magic at offset 0x10") {

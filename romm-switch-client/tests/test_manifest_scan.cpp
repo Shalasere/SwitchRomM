@@ -5,8 +5,7 @@
 #include <fstream>
 
 namespace {
-std::string writeTempManifest(const std::filesystem::path& root,
-                              const romm::Manifest& m) {
+std::string writeTempManifest(const std::filesystem::path& root, const romm::Manifest& m) {
     std::filesystem::create_directories(root / "temp" / "game.tmp");
     auto path = root / "temp" / "game.tmp" / "manifest.json";
     std::ofstream out(path.string(), std::ios::binary | std::ios::trunc);

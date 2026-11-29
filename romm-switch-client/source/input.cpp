@@ -4,7 +4,9 @@
 namespace romm {
 
 Action translateEvent(const SDL_Event& e) {
-    if (e.type == SDL_QUIT) return Action::Quit;
+    if (e.type == SDL_QUIT) {
+        return Action::Quit;
+    }
     // Use SDL controller events (Nintendo layout) and ignore raw joystick duplicates.
     if (e.type == SDL_JOYBUTTONDOWN) {
         romm::logDebug("Ignoring SDL_JOYBUTTONDOWN code=" + std::to_string(e.jbutton.button), "INPUT");
@@ -39,24 +41,49 @@ Action translateEvent(const SDL_Event& e) {
         }
         Action act = Action::None;
         switch (code) {
-            case SDL_CONTROLLER_BUTTON_DPAD_UP: act = Action::Up; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: act = Action::Down; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_LEFT: act = Action::Left; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: act = Action::Right; break;
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:
+                act = Action::Up;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+                act = Action::Down;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+                act = Action::Left;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+                act = Action::Right;
+                break;
             // Map based on SDL positional codes so on-screen Nintendo labels match physical buttons.
-            case SDL_CONTROLLER_BUTTON_A: act = Action::Back; break;            // bottom (B) -> back
-            case SDL_CONTROLLER_BUTTON_B: act = Action::Select; break;          // right (A) -> select/confirm
-            case SDL_CONTROLLER_BUTTON_X: act = Action::OpenQueue; break;       // left (Y) -> queue view
-            case SDL_CONTROLLER_BUTTON_Y: act = Action::StartDownload; break;   // top (X) -> start downloads
-            case SDL_CONTROLLER_BUTTON_BACK: act = Action::OpenSearch; break;   // Minus -> search
-            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: act = Action::OpenDiagnostics; break; // R -> diagnostics
-            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: act = Action::OpenUpdater; break; // L -> updater
-            case SDL_CONTROLLER_BUTTON_START: act = Action::Quit; break;        // Plus -> exit app
-            default: break;
+            case SDL_CONTROLLER_BUTTON_A:
+                act = Action::Back;
+                break; // bottom (B) -> back
+            case SDL_CONTROLLER_BUTTON_B:
+                act = Action::Select;
+                break; // right (A) -> select/confirm
+            case SDL_CONTROLLER_BUTTON_X:
+                act = Action::OpenQueue;
+                break; // left (Y) -> queue view
+            case SDL_CONTROLLER_BUTTON_Y:
+                act = Action::StartDownload;
+                break; // top (X) -> start downloads
+            case SDL_CONTROLLER_BUTTON_BACK:
+                act = Action::OpenSearch;
+                break; // Minus -> search
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+                act = Action::OpenDiagnostics;
+                break; // R -> diagnostics
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+                act = Action::OpenUpdater;
+                break; // L -> updater
+            case SDL_CONTROLLER_BUTTON_START:
+                act = Action::Quit;
+                break; // Plus -> exit app
+            default:
+                break;
         }
         if (act != Action::None) {
-            romm::logDebug("Mapped controller code " + std::to_string(code) +
-                           " to action " + std::to_string(static_cast<int>(act)),
+            romm::logDebug("Mapped controller code " + std::to_string(code) + " to action " +
+                               std::to_string(static_cast<int>(act)),
                            "INPUT");
         }
         return act;

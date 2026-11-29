@@ -35,7 +35,9 @@ std::string manifestToJson(const Manifest& m) {
     oss << "\"parts\":[";
     for (size_t i = 0; i < m.parts.size(); ++i) {
         const auto& p = m.parts[i];
-        if (i > 0) oss << ",";
+        if (i > 0) {
+            oss << ",";
+        }
         oss << "{"
             << "\"index\":" << p.index << ","
             << "\"size\":" << static_cast<unsigned long long>(p.size) << ","
@@ -83,31 +85,36 @@ bool manifestFromJson(const std::string& json, Manifest& out, std::string& err) 
     auto pit = obj.find("parts");
     if (pit != obj.end() && pit->second.type == mini::Value::Type::Array) {
         for (const auto& v : pit->second.array) {
-            if (v.type != mini::Value::Type::Object) continue;
+            if (v.type != mini::Value::Type::Object) {
+                continue;
+            }
             ManifestPart p;
             auto& o = v.object;
-            if (auto it = o.find("index"); it != o.end() && it->second.type == mini::Value::Type::Number)
+            if (auto it = o.find("index"); it != o.end() && it->second.type == mini::Value::Type::Number) {
                 p.index = static_cast<int>(it->second.number);
-            if (auto it = o.find("size"); it != o.end() && it->second.type == mini::Value::Type::Number)
+            }
+            if (auto it = o.find("size"); it != o.end() && it->second.type == mini::Value::Type::Number) {
                 p.size = static_cast<uint64_t>(it->second.number);
-            if (auto it = o.find("sha256"); it != o.end() && it->second.type == mini::Value::Type::String)
+            }
+            if (auto it = o.find("sha256"); it != o.end() && it->second.type == mini::Value::Type::String) {
                 p.sha256 = it->second.str;
-            if (auto it = o.find("done"); it != o.end() && it->second.type == mini::Value::Type::Bool)
+            }
+            if (auto it = o.find("done"); it != o.end() && it->second.type == mini::Value::Type::Bool) {
                 p.completed = it->second.boolean;
+            }
             out.parts.push_back(p);
         }
     }
 
-    if (out.rommId.empty() || out.fileId.empty() || out.fsName.empty() || out.url.empty() ||
-        out.totalSize == 0 || out.partSize == 0) {
+    if (out.rommId.empty() || out.fileId.empty() || out.fsName.empty() || out.url.empty() || out.totalSize == 0 ||
+        out.partSize == 0) {
         err = "Manifest missing required fields";
         return false;
     }
     return true;
 }
 
-ResumePlan planResume(const Manifest& m,
-                      const std::vector<std::pair<int, uint64_t>>& observedParts) {
+ResumePlan planResume(const Manifest& m, const std::vector<std::pair<int, uint64_t>>& observedParts) {
     ResumePlan plan;
 
     // Build quick lookups for expected and observed sizes.
@@ -126,10 +133,14 @@ ResumePlan planResume(const Manifest& m,
     int idx = 0;
     while (true) {
         auto expIt = expected.find(idx);
-        if (expIt == expected.end()) break; // manifest doesn't expect this index
+        if (expIt == expected.end()) {
+            break; // manifest doesn't expect this index
+        }
 
         auto obsIt = observed.find(idx);
-        if (obsIt == observed.end()) break; // missing part stops contiguity
+        if (obsIt == observed.end()) {
+            break; // missing part stops contiguity
+        }
 
         uint64_t expectedSize = expIt->second;
         uint64_t haveSize = obsIt->second;
@@ -166,15 +177,25 @@ ResumePlan planResume(const Manifest& m,
 }
 
 bool manifestCompatible(const Manifest& m, const Game& g, uint64_t expectedTotalSize, uint64_t expectedPartSize) {
-    if (expectedTotalSize != 0 && m.totalSize != expectedTotalSize) return false;
-    if (expectedPartSize != 0 && m.partSize != expectedPartSize) return false;
-    if (!g.id.empty() && !m.rommId.empty() && m.rommId != g.id) return false;
-    if (!g.fileId.empty() && !m.fileId.empty() && m.fileId != g.fileId) return false;
+    if (expectedTotalSize != 0 && m.totalSize != expectedTotalSize) {
+        return false;
+    }
+    if (expectedPartSize != 0 && m.partSize != expectedPartSize) {
+        return false;
+    }
+    if (!g.id.empty() && !m.rommId.empty() && m.rommId != g.id) {
+        return false;
+    }
+    if (!g.fileId.empty() && !m.fileId.empty() && m.fileId != g.fileId) {
+        return false;
+    }
     // If we have strong identifiers (rommId/fileId), tolerate URL changes (tokens/hosts).
     bool haveStrongId = !g.id.empty() && !m.rommId.empty();
     haveStrongId = haveStrongId || (!g.fileId.empty() && !m.fileId.empty());
     if (!haveStrongId) {
-        if (!g.downloadUrl.empty() && !m.url.empty() && m.url != g.downloadUrl) return false;
+        if (!g.downloadUrl.empty() && !m.url.empty() && m.url != g.downloadUrl) {
+            return false;
+        }
     }
     return true;
 }

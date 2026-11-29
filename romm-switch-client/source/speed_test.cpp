@@ -10,18 +10,16 @@
 namespace romm {
 
 // Measure throughput by downloading up to testBytes (discarded) and return MB/s.
-static bool measureSpeed(const std::string& url,
-                         const std::string& authBasic,
-                         int timeoutSec,
-                         uint64_t testBytes,
-                         double& mbpsOut,
-                         std::string& err) {
+static bool measureSpeed(const std::string& url, const std::string& authBasic, int timeoutSec, uint64_t testBytes,
+                         double& mbpsOut, std::string& err) {
     mbpsOut = 0.0;
     err.clear();
     romm::logLine("SpeedTest: target=" + url + " bytes=" + std::to_string(testBytes));
     std::vector<std::pair<std::string, std::string>> headers;
     headers.emplace_back("Accept", "*/*");
-    if (!authBasic.empty()) headers.emplace_back("Authorization", "Basic " + authBasic);
+    if (!authBasic.empty()) {
+        headers.emplace_back("Authorization", "Basic " + authBasic);
+    }
     if (testBytes > 0) {
         headers.emplace_back("Range", "bytes=0-" + std::to_string(testBytes - 1));
     }
@@ -42,7 +40,9 @@ static bool measureSpeed(const std::string& url,
         },
         err);
     auto end = std::chrono::steady_clock::now();
-    if (!ok) return false;
+    if (!ok) {
+        return false;
+    }
 
     if (!(parsed.statusCode == 200 || parsed.statusCode == 206)) {
         err = "HTTP status " + std::to_string(parsed.statusCode);
@@ -53,9 +53,14 @@ static bool measureSpeed(const std::string& url,
     }
 
     double secs = std::chrono::duration<double>(end - start).count();
-    if (secs <= 0.0) secs = 1e-6;
+    if (secs <= 0.0) {
+        secs = 1e-6;
+    }
     mbpsOut = (received / (1024.0 * 1024.0)) / secs; // MB/s
-    if (received == 0) { err = "No data received"; return false; }
+    if (received == 0) {
+        err = "No data received";
+        return false;
+    }
     return true;
 }
 

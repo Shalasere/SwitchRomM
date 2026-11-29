@@ -37,4 +37,3 @@ TEST_CASE("Parse GitHub latest release JSON and pick NRO", "[update]") {
     REQUIRE(asset.downloadUrl.find(".nro") != std::string::npos);
     REQUIRE(asset.sizeBytes == 1234);
 }
-

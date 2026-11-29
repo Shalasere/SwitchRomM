@@ -16,7 +16,7 @@ struct Platform {
 struct RomFile {
     std::string id;
     std::string name;
-    std::string path;    // optional relative path from API
+    std::string path; // optional relative path from API
     std::string url;
     uint64_t sizeBytes{0};
     std::string category; // e.g., "game", "dlc", "update"

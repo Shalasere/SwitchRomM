@@ -34,7 +34,7 @@ namespace romm {
 
 namespace {
 
-constexpr uint64_t kDbiPartSizeBytes = 0xFFFF0000ULL; // DBI/Tinfoil split size
+constexpr uint64_t kDbiPartSizeBytes = 0xFFFF0000ULL;                  // DBI/Tinfoil split size
 constexpr uint64_t kFreeSpaceMarginBytes = 200ULL * 1024ULL * 1024ULL; // ~200MB margin
 constexpr size_t kStreamBufferBytes = 256 * 1024;
 constexpr int kMaxRetryBackoffMs = 2000;
@@ -53,7 +53,9 @@ static void recomputeTotals(Status& st) {
     uint64_t remaining = 0;
     for (auto& q : st.downloadQueue) {
         uint64_t sz = q.bundle.totalSize();
-        if (sz == 0) sz = q.game.sizeBytes;
+        if (sz == 0) {
+            sz = q.game.sizeBytes;
+        }
         remaining += sz;
     }
     st.totalDownloadBytes.store(st.totalDownloadedBytes.load() + remaining);
@@ -62,7 +64,9 @@ static void recomputeTotals(Status& st) {
 // Best-effort recursive directory delete used for cleaning stale temp folders.
 static void removeDirRecursive(const std::string& path) {
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) return;
+    if (!std::filesystem::exists(path, ec)) {
+        return;
+    }
     std::filesystem::remove_all(path, ec);
     if (ec) {
         logLine("Warning: failed to remove dir " + path + " err=" + ec.message());
@@ -75,10 +79,16 @@ static void removeDirRecursive(const std::string& path) {
 static void removeEmptyParents(std::filesystem::path p, const std::filesystem::path& stopDir) {
     std::error_code ec;
     while (p != stopDir && p.has_parent_path()) {
-        if (!std::filesystem::exists(p, ec)) break;
-        if (!std::filesystem::is_empty(p, ec)) break;
+        if (!std::filesystem::exists(p, ec)) {
+            break;
+        }
+        if (!std::filesystem::is_empty(p, ec)) {
+            break;
+        }
         std::filesystem::remove(p, ec);
-        if (ec) break;
+        if (ec) {
+            break;
+        }
         p = p.parent_path();
     }
 }
@@ -86,15 +96,21 @@ static void removeEmptyParents(std::filesystem::path p, const std::filesystem::p
 // Check (best effort) if there is enough free space at path for neededBytes + margin.
 static bool queryFreeSpace(const std::string& path, uint64_t& outFreeBytes) {
     struct statvfs vfs{};
-    if (statvfs(path.c_str(), &vfs) != 0) return false;
+    if (statvfs(path.c_str(), &vfs) != 0) {
+        return false;
+    }
     outFreeBytes = static_cast<uint64_t>(vfs.f_bavail) * static_cast<uint64_t>(vfs.f_frsize);
     return true;
 }
 
 static bool ensureFreeSpace(const std::string& path, uint64_t neededBytes, uint64_t* outFreeBytes = nullptr) {
     uint64_t freeBytes = 0;
-    if (!queryFreeSpace(path, freeBytes)) return true; // best effort
-    if (outFreeBytes) *outFreeBytes = freeBytes;
+    if (!queryFreeSpace(path, freeBytes)) {
+        return true; // best effort
+    }
+    if (outFreeBytes) {
+        *outFreeBytes = freeBytes;
+    }
     return freeBytes >= neededBytes + kFreeSpaceMarginBytes;
 }
 
@@ -112,18 +128,28 @@ static std::string safeName(const std::string& in) {
     std::string out;
     out.reserve(in.size());
     for (unsigned char c : in) {
-        if (c >= 32 && c < 127 && c != '/' && c != '\\' && c != ':') out.push_back(static_cast<char>(c));
+        if (c >= 32 && c < 127 && c != '/' && c != '\\' && c != ':') {
+            out.push_back(static_cast<char>(c));
+        }
     }
-    if (out.empty()) out = "rom";
+    if (out.empty()) {
+        out = "rom";
+    }
     return out;
 }
 
 static std::string romFolderName(const Game& g) {
     std::string idSafe = safeName(!g.id.empty() ? g.id : g.fileId);
-    if (idSafe.empty() && !g.fsName.empty()) idSafe = safeName(g.fsName);
-    if (idSafe.empty()) idSafe = "rom";
+    if (idSafe.empty() && !g.fsName.empty()) {
+        idSafe = safeName(g.fsName);
+    }
+    if (idSafe.empty()) {
+        idSafe = "rom";
+    }
     std::string titleSafe = safeName(g.title);
-    if (titleSafe.empty()) return idSafe;
+    if (titleSafe.empty()) {
+        return idSafe;
+    }
     return titleSafe + "_" + idSafe;
 }
 
@@ -137,16 +163,26 @@ static void parseLengthAndRanges(const std::string& headers, PreflightInfo& info
     std::istringstream hs(headers);
     std::string line;
     while (std::getline(hs, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         auto colonPos = line.find(':');
-        if (colonPos == std::string::npos) continue;
+        if (colonPos == std::string::npos) {
+            continue;
+        }
         std::string key = line.substr(0, colonPos);
         std::string val = line.substr(colonPos + 1);
-        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) val.erase(val.begin());
+        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) {
+            val.erase(val.begin());
+        }
         std::string keyLower = key;
-        for (auto& c : keyLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (auto& c : keyLower) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
         std::string valLower = val;
-        for (auto& c : valLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (auto& c : valLower) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
         if (keyLower == "accept-ranges" && valLower.find("bytes") != std::string::npos) {
             info.supportsRanges = true;
         } else if (keyLower == "content-length") {
@@ -156,7 +192,9 @@ static void parseLengthAndRanges(const std::string& headers, PreflightInfo& info
             if (slash != std::string::npos) {
                 std::string totalStr = val.substr(slash + 1);
                 uint64_t total = static_cast<uint64_t>(std::strtoull(totalStr.c_str(), nullptr, 10));
-                if (total > 0) info.contentLength = total;
+                if (total > 0) {
+                    info.contentLength = total;
+                }
             }
         }
     }
@@ -189,25 +227,35 @@ static Manifest buildManifestFor(const Game& g, uint64_t totalSize, uint64_t par
 
 static bool writeManifestFile(const std::string& path, const Manifest& m) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
     out << manifestToJson(m);
     return true;
 }
 
 static bool readManifestFile(const std::string& path, Manifest& m) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
+    if (!in) {
+        return false;
+    }
     std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     std::string err;
     return manifestFromJson(content, m, err);
 }
 
 static bool parsePartIndex(const std::string& name, int& outIdx) {
-    if (name.size() <= 5 || name.substr(name.size() - 5) != ".part") return false;
+    if (name.size() <= 5 || name.substr(name.size() - 5) != ".part") {
+        return false;
+    }
     std::string stem = name.substr(0, name.size() - 5);
-    if (stem.empty()) return false;
+    if (stem.empty()) {
+        return false;
+    }
     for (char c : stem) {
-        if (c < '0' || c > '9') return false;
+        if (c < '0' || c > '9') {
+            return false;
+        }
     }
     outIdx = std::atoi(stem.c_str());
     return true;
@@ -216,15 +264,17 @@ static bool parsePartIndex(const std::string& name, int& outIdx) {
 // Preflight: try HEAD first; if it fails or is rejected, fall back to Range: 0-0 GET.
 static bool preflight(const std::string& url, const std::string& authBasic, int timeoutSec, PreflightInfo& info) {
     info = {};
-    auto doRequest = [&](const std::string& method,
-                         bool addRange00,
-                         int& outCode,
+    auto doRequest = [&](const std::string& method, bool addRange00, int& outCode,
                          ParsedHttpResponse& outParsed) -> bool {
         outCode = 0;
         outParsed = ParsedHttpResponse{};
         std::vector<std::pair<std::string, std::string>> headers;
-        if (!authBasic.empty()) headers.emplace_back("Authorization", "Basic " + authBasic);
-        if (addRange00) headers.emplace_back("Range", "bytes=0-0");
+        if (!authBasic.empty()) {
+            headers.emplace_back("Authorization", "Basic " + authBasic);
+        }
+        if (addRange00) {
+            headers.emplace_back("Range", "bytes=0-0");
+        }
 
         HttpRequestOptions opts;
         opts.timeoutSec = timeoutSec;
@@ -258,8 +308,12 @@ static bool preflight(const std::string& url, const std::string& authBasic, int 
     }
 
     // Fallback: GET with Range 0-0
-    if (!doRequest("GET", true, code, parsed)) return false;
-    if (code == 206 || parsed.acceptRanges) info.supportsRanges = true;
+    if (!doRequest("GET", true, code, parsed)) {
+        return false;
+    }
+    if (code == 206 || parsed.acceptRanges) {
+        info.supportsRanges = true;
+    }
     if (!(code == 200 || code == 206)) {
         logLine("Preflight Range GET returned HTTP " + std::to_string(code));
         return false;
@@ -287,18 +341,13 @@ bool parseLengthAndRangesForTest(const std::string& headers, bool& supportsRange
 
 // Stream a continuous HTTP GET (optionally with Range) and split into FAT32-friendly parts.
 // TODO(manifest/hashes): track expected parts/sizes/hashes to validate resume beyond size-only.
-static bool streamDownload(const std::string& url,
-                           const std::string& authBasic,
-                           bool useRange,
-                           uint64_t startOffset,
-                           uint64_t totalSize,
-                           uint64_t partSize,
-                           const std::string& tmpDir,
-                           Status& status,
-                           const Config& cfg,
-                           std::string& err) {
+static bool streamDownload(const std::string& url, const std::string& authBasic, bool useRange, uint64_t startOffset,
+                           uint64_t totalSize, uint64_t partSize, const std::string& tmpDir, Status& status,
+                           const Config& cfg, std::string& err) {
     int timeoutSec = cfg.httpTimeoutSeconds > 0 ? cfg.httpTimeoutSeconds : 10;
-    if (timeoutSec > 30) timeoutSec = 30;
+    if (timeoutSec > 30) {
+        timeoutSec = 30;
+    }
     uint64_t expectedBody = totalSize - startOffset;
     const uint64_t kProbeBytes = 10ULL * 1024ULL * 1024ULL; // 10 MB probe for throughput log
     bool probeLogged = false;
@@ -329,8 +378,8 @@ static bool streamDownload(const std::string& url,
                 uint64_t remainingBytes = (expectedBody > received) ? (expectedBody - received) : 0;
                 uint64_t freeBytes = 0;
                 if (!ensureFreeSpace(tmpDir, remainingBytes, &freeBytes)) {
-                    err = "Not enough free space (need " + std::to_string(remainingBytes) +
-                          " bytes + margin, have " + std::to_string(freeBytes) + ")";
+                    err = "Not enough free space (need " + std::to_string(remainingBytes) + " bytes + margin, have " +
+                          std::to_string(freeBytes) + ")";
                     logLine("Free-space recheck failed in stream: " + err);
                     closePart();
                     return false;
@@ -339,8 +388,14 @@ static bool streamDownload(const std::string& url,
                 std::string partName = (partIdx < 10 ? "0" : "") + std::to_string(partIdx);
                 std::string partPath = tmpDir + "/" + partName + ".part";
                 partFile = fopen(partPath.c_str(), "r+b");
-                if (!partFile) partFile = fopen(partPath.c_str(), "w+b");
-                if (!partFile) { err = "Open part failed"; logLine("Open part failed: " + partPath); return false; }
+                if (!partFile) {
+                    partFile = fopen(partPath.c_str(), "w+b");
+                }
+                if (!partFile) {
+                    err = "Open part failed";
+                    logLine("Open part failed: " + partPath);
+                    return false;
+                }
                 // Large stdio buffer to reduce syscalls.
                 static thread_local char ioBuf[kStreamBufferBytes];
                 setvbuf(partFile, ioBuf, _IOFBF, sizeof(ioBuf));
@@ -353,7 +408,11 @@ static bool streamDownload(const std::string& url,
                 currentPart = static_cast<int>(partIdx);
             }
             size_t wn = fwrite(data + idx, 1, toWrite, partFile);
-            if (wn != toWrite) { err = "Write failed"; closePart(); return false; }
+            if (wn != toWrite) {
+                err = "Write failed";
+                closePart();
+                return false;
+            }
             globalOffset += toWrite;
             idx += toWrite;
             remaining -= toWrite;
@@ -368,7 +427,9 @@ static bool streamDownload(const std::string& url,
     ParsedHttpResponse parsedHeaders{};
     bool headersValidated = false;
     auto validateHeaders = [&]() -> bool {
-        if (headersValidated) return true;
+        if (headersValidated) {
+            return true;
+        }
         const int statusCode = parsedHeaders.statusCode;
         if (statusCode >= 300 && statusCode < 400) {
             err = "Redirect not supported (HTTP " + std::to_string(statusCode) +
@@ -397,20 +458,21 @@ static bool streamDownload(const std::string& url,
             expectedBody = parsedHeaders.contentLength;
         }
         if (parsedHeaders.hasContentLength && expectedBody && parsedHeaders.contentLength < expectedBody) {
-            err = "Short body (Content-Length " + std::to_string(parsedHeaders.contentLength) +
-                  " < expected " + std::to_string(expectedBody) + ")";
+            err = "Short body (Content-Length " + std::to_string(parsedHeaders.contentLength) + " < expected " +
+                  std::to_string(expectedBody) + ")";
             return false;
         }
         logLine("Stream headers ok: status=" + std::to_string(statusCode) +
-                " clen=" + std::to_string(parsedHeaders.contentLength) +
-                " expected=" + std::to_string(expectedBody) +
+                " clen=" + std::to_string(parsedHeaders.contentLength) + " expected=" + std::to_string(expectedBody) +
                 (useRange ? " (range)" : ""));
         headersValidated = true;
         return true;
     };
 
     std::vector<std::pair<std::string, std::string>> headers;
-    if (!authBasic.empty()) headers.emplace_back("Authorization", "Basic " + authBasic);
+    if (!authBasic.empty()) {
+        headers.emplace_back("Authorization", "Basic " + authBasic);
+    }
     if (useRange && startOffset > 0) {
         headers.emplace_back("Range", "bytes=" + std::to_string(startOffset) + "-");
     }
@@ -426,14 +488,24 @@ static bool streamDownload(const std::string& url,
     bool ok = httpRequestStreamed(
         "GET", url, headers, opts, parsedHeaders,
         [&](const char* data, size_t len) -> bool {
-            if (!validateHeaders()) return false;
-            if (len == 0) return true;
+            if (!validateHeaders()) {
+                return false;
+            }
+            if (len == 0) {
+                return true;
+            }
             uint64_t receivedBefore = globalOffset - startOffset;
-            if (receivedBefore >= expectedBody) return true;
-            size_t toUse = static_cast<size_t>(
-                std::min<uint64_t>(static_cast<uint64_t>(len), expectedBody - receivedBefore));
-            if (toUse == 0) return true;
-            if (!writeSpan(globalOffset, data, toUse)) return false;
+            if (receivedBefore >= expectedBody) {
+                return true;
+            }
+            size_t toUse =
+                static_cast<size_t>(std::min<uint64_t>(static_cast<uint64_t>(len), expectedBody - receivedBefore));
+            if (toUse == 0) {
+                return true;
+            }
+            if (!writeSpan(globalOffset, data, toUse)) {
+                return false;
+            }
             status.currentDownloadedBytes.fetch_add(toUse);
             status.totalDownloadedBytes.fetch_add(toUse);
             bytesSinceBeat += toUse;
@@ -441,7 +513,9 @@ static bool streamDownload(const std::string& url,
             uint64_t received = globalOffset - startOffset;
             if (!probeLogged && received >= kProbeBytes) {
                 double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - transferStart).count();
-                if (secs <= 0.0) secs = 1e-6;
+                if (secs <= 0.0) {
+                    secs = 1e-6;
+                }
                 double mbps = (received / (1024.0 * 1024.0)) / secs; // MB/s
                 logLine("Throughput estimate ~" + std::to_string(mbps) + " MB/s (first 10MB)");
                 {
@@ -466,11 +540,10 @@ static bool streamDownload(const std::string& url,
                     std::lock_guard<std::mutex> lock(status.mutex);
                     titleCopy = status.currentDownloadTitle;
                 }
-                logDebug("Heartbeat: " + titleCopy +
-                         " cur=" + std::to_string(status.currentDownloadedBytes.load()) + "/" +
-                         std::to_string(status.currentDownloadSize.load()) +
-                         " total=" + std::to_string(status.totalDownloadedBytes.load()) + "/" +
-                         std::to_string(status.totalDownloadBytes.load()),
+                logDebug("Heartbeat: " + titleCopy + " cur=" + std::to_string(status.currentDownloadedBytes.load()) +
+                             "/" + std::to_string(status.currentDownloadSize.load()) +
+                             " total=" + std::to_string(status.totalDownloadedBytes.load()) + "/" +
+                             std::to_string(status.totalDownloadBytes.load()),
                          "DL");
                 lastBeat = now;
                 bytesSinceBeat = 0;
@@ -498,9 +571,18 @@ static bool streamDownload(const std::string& url,
     }
 
     const uint64_t received = globalOffset - startOffset;
-    if (gCtx.stopRequested.load()) { err = "Stopped"; return false; }
-    if (received < expectedBody) { err = "Short read"; return false; }
-    if (received > expectedBody) { err = "Overflow"; return false; }
+    if (gCtx.stopRequested.load()) {
+        err = "Stopped";
+        return false;
+    }
+    if (received < expectedBody) {
+        err = "Short read";
+        return false;
+    }
+    if (received > expectedBody) {
+        err = "Overflow";
+        return false;
+    }
     return true;
 }
 
@@ -511,7 +593,9 @@ static bool finalizeParts(const std::string& tmpDir, const std::string& finalDir
     std::filesystem::remove(tmpDir + "/manifest.json", rmManifestEc);
     // rename *.part -> 00/01... and move dir + set archive bit
     DIR* d = opendir(tmpDir.c_str());
-    if (!d) return false;
+    if (!d) {
+        return false;
+    }
     struct dirent* ent;
     std::vector<std::string> partFiles;
     while ((ent = readdir(d)) != nullptr) {
@@ -528,19 +612,21 @@ static bool finalizeParts(const std::string& tmpDir, const std::string& finalDir
         std::string src = tmpDir + "/" + partFiles[0];
         struct stat st{};
         uint64_t sz = 0;
-        if (stat(src.c_str(), &st) == 0) sz = static_cast<uint64_t>(st.st_size);
+        if (stat(src.c_str(), &st) == 0) {
+            sz = static_cast<uint64_t>(st.st_size);
+        }
         char magicBuf[8] = {};
         std::ifstream mf(src, std::ios::binary);
         mf.read(magicBuf, sizeof(magicBuf));
         std::ostringstream magicHex;
         for (int i = 0; i < (int)mf.gcount(); ++i) {
-            if (i) magicHex << " ";
+            if (i) {
+                magicHex << " ";
+            }
             magicHex << std::hex << std::uppercase << std::setw(2) << std::setfill('0')
                      << (static_cast<int>(static_cast<unsigned char>(magicBuf[i])) & 0xFF);
         }
-        logLine("Finalize single-part: " + src +
-                " size=" + std::to_string(sz) +
-                " magic=" + magicHex.str());
+        logLine("Finalize single-part: " + src + " size=" + std::to_string(sz) + " magic=" + magicHex.str());
         mf.close(); // ensure handle closed before we move the file
         // best-effort remove any stale file
         std::error_code rmEc;
@@ -551,13 +637,11 @@ static bool finalizeParts(const std::string& tmpDir, const std::string& finalDir
         std::error_code renEc;
         std::filesystem::rename(src, finalDir, renEc);
         if (renEc) {
-            logLine("Failed to move single part " + src + " -> " + finalDir +
-                    " err=" + renEc.message() + " errno=" + std::to_string(errno) +
-                    " strerror=" + std::string(strerror(errno)));
+            logLine("Failed to move single part " + src + " -> " + finalDir + " err=" + renEc.message() +
+                    " errno=" + std::to_string(errno) + " strerror=" + std::string(strerror(errno)));
             // fallback: copy then remove source
             std::error_code cpEc;
-            std::filesystem::copy_file(src, finalDir,
-                                       std::filesystem::copy_options::overwrite_existing, cpEc);
+            std::filesystem::copy_file(src, finalDir, std::filesystem::copy_options::overwrite_existing, cpEc);
             if (cpEc) {
                 logLine("Copy fallback failed " + src + " -> " + finalDir + " err=" + cpEc.message());
                 return false;
@@ -605,12 +689,16 @@ static std::string sanitizeRelativePath(const std::string& rel) {
     std::vector<std::string> segments;
     std::string cur;
     auto flush = [&]() {
-        if (cur.empty()) return;
+        if (cur.empty()) {
+            return;
+        }
         if (cur == "." || cur == "..") {
             cur.clear();
             return;
         }
-        if (cur.size() > 80) cur = cur.substr(0, 80);
+        if (cur.size() > 80) {
+            cur = cur.substr(0, 80);
+        }
         segments.push_back(cur);
         cur.clear();
     };
@@ -624,7 +712,9 @@ static std::string sanitizeRelativePath(const std::string& rel) {
     flush();
     std::string out;
     for (size_t i = 0; i < segments.size(); ++i) {
-        if (i) out.push_back('/');
+        if (i) {
+            out.push_back('/');
+        }
         out += segments[i];
     }
     return out;
@@ -640,8 +730,12 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     std::string platSafe = safeName(platformSlug);
     std::string romSafe = safeName(!g.id.empty() ? g.id : g.fileId);
     std::string fileSafe = safeName(g.fileId);
-    if (romSafe.empty()) romSafe = "rom";
-    if (fileSafe.empty()) fileSafe = "file";
+    if (romSafe.empty()) {
+        romSafe = "rom";
+    }
+    if (fileSafe.empty()) {
+        fileSafe = "file";
+    }
     // Final outputs live under <downloadDir>/<platform>/<title__id.ext>
     std::string baseDir = cfg.downloadDir + "/" + platSafe + "/" + romFolderName(g);
     ensureDirectory(baseDir);
@@ -652,8 +746,8 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     // free space check for full ROM upfront (best effort)
     uint64_t freeBytes = 0;
     if (!ensureFreeSpace(baseDir, g.sizeBytes, &freeBytes)) {
-        std::string msg = "Not enough free space (need " + std::to_string(g.sizeBytes) +
-                          " bytes + margin, have " + std::to_string(freeBytes) + ")";
+        std::string msg = "Not enough free space (need " + std::to_string(g.sizeBytes) + " bytes + margin, have " +
+                          std::to_string(freeBytes) + ")";
         logLine(msg + " for " + g.title);
         setDownloadFailureState(status, true, msg);
         return false;
@@ -666,13 +760,23 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     }
 
     std::string tmpName = safeName(g.title);
-    if (tmpName.empty() && !g.fsName.empty()) tmpName = safeName(g.fsName);
-    if (tmpName.size() > 12) tmpName = tmpName.substr(0, 12);
+    if (tmpName.empty() && !g.fsName.empty()) {
+        tmpName = safeName(g.fsName);
+    }
+    if (tmpName.size() > 12) {
+        tmpName = tmpName.substr(0, 12);
+    }
     std::string idSuffix = safeName(!g.id.empty() ? g.id : g.fileId);
-    if (idSuffix.size() > 8) idSuffix = idSuffix.substr(0, 8);
-    if (tmpName.empty()) tmpName = idSuffix.empty() ? "rom" : idSuffix;
+    if (idSuffix.size() > 8) {
+        idSuffix = idSuffix.substr(0, 8);
+    }
+    if (tmpName.empty()) {
+        tmpName = idSuffix.empty() ? "rom" : idSuffix;
+    }
     std::string tmpDir = tempRoot + "/" + tmpName;
-    if (!idSuffix.empty()) tmpDir += "_" + idSuffix;
+    if (!idSuffix.empty()) {
+        tmpDir += "_" + idSuffix;
+    }
     tmpDir += ".tmp";
     ensureDirectory(tmpDir);
     logLine("Using temp dir: " + tmpDir);
@@ -693,7 +797,8 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     }
     uint64_t effectiveSize = pf.contentLength ? pf.contentLength : g.sizeBytes;
     if (pf.contentLength != 0 && pf.contentLength != g.sizeBytes) {
-        logLine("Warning: server size " + std::to_string(pf.contentLength) + " differs from metadata " + std::to_string(g.sizeBytes));
+        logLine("Warning: server size " + std::to_string(pf.contentLength) + " differs from metadata " +
+                std::to_string(g.sizeBytes));
     }
     if (effectiveSize == 0) {
         effectiveSize = g.sizeBytes;
@@ -726,8 +831,7 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     bool needRewrite = true;
     if (haveManifest) {
         // Reuse only if consistent with current download parameters.
-        if (manifestCompatible(manifest, g, totalSize, partSize) &&
-            manifest.failureReason.empty()) {
+        if (manifestCompatible(manifest, g, totalSize, partSize) && manifest.failureReason.empty()) {
             needRewrite = false;
         }
     }
@@ -743,7 +847,9 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         struct dirent* ent;
         while ((ent = readdir(d)) != nullptr) {
             int idx = -1;
-            if (!parsePartIndex(ent->d_name, idx)) continue;
+            if (!parsePartIndex(ent->d_name, idx)) {
+                continue;
+            }
             std::string p = tmpDir + "/" + ent->d_name;
             struct stat st{};
             if (stat(p.c_str(), &st) == 0) {
@@ -753,14 +859,15 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         closedir(d);
     }
     auto resumePlan = planResume(manifest, observedParts);
-    logLine("Resume plan: valid=" + std::to_string(resumePlan.validParts.size()) +
-            " partial=" + std::to_string(resumePlan.partialIndex) +
-            " bytesHave=" + std::to_string(resumePlan.bytesHave) +
+    logLine("Resume plan: valid=" + std::to_string(resumePlan.validParts.size()) + " partial=" +
+            std::to_string(resumePlan.partialIndex) + " bytesHave=" + std::to_string(resumePlan.bytesHave) +
             " bytesNeed=" + std::to_string(resumePlan.bytesNeed));
     // Drop any invalid parts so we never append onto bad data.
     for (int idx : resumePlan.invalidParts) {
         std::string p = tmpDir + "/";
-        if (idx < 10) p += "0";
+        if (idx < 10) {
+            p += "0";
+        }
         p += std::to_string(idx) + ".part";
         std::error_code ec;
         std::filesystem::remove(p, ec);
@@ -775,7 +882,8 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     // Mark validated parts as completed in manifest and persist.
     if (!resumePlan.validParts.empty()) {
         for (auto& part : manifest.parts) {
-            if (std::find(resumePlan.validParts.begin(), resumePlan.validParts.end(), part.index) != resumePlan.validParts.end()) {
+            if (std::find(resumePlan.validParts.begin(), resumePlan.validParts.end(), part.index) !=
+                resumePlan.validParts.end()) {
                 part.completed = true;
             }
         }
@@ -789,8 +897,7 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         status.currentDownloadedBytes.store(haveBytes);
         status.currentDownloadTitle = g.title;
     }
-    logLine("Resume state: haveBytes=" + std::to_string(haveBytes) +
-            " total=" + std::to_string(totalSize) +
+    logLine("Resume state: haveBytes=" + std::to_string(haveBytes) + " total=" + std::to_string(totalSize) +
             " ranges=" + (pf.supportsRanges ? "true" : "false"));
     // Count any already-present bytes toward total downloaded so the bar doesn't regress
     uint64_t creditedExisting = 0;
@@ -808,7 +915,9 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     std::string err;
     bool okStream = false;
     auto refreshMetadata = [&]() mutable -> bool {
-        if (refreshedMetadata) return false;
+        if (refreshedMetadata) {
+            return false;
+        }
         refreshedMetadata = true;
         logLine("Refreshing metadata for " + g.title + " after bad response");
         std::string enrichErr;
@@ -842,7 +951,8 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     };
     // If preflight returned an implausibly tiny length (e.g., HTML error page), try one refresh up front.
     if (pf.contentLength > 0 && pf.contentLength < kTinyContentThreshold) {
-        logLine("Tiny Content-Length (" + std::to_string(pf.contentLength) + " bytes) for " + g.title + "; attempting metadata refresh");
+        logLine("Tiny Content-Length (" + std::to_string(pf.contentLength) + " bytes) for " + g.title +
+                "; attempting metadata refresh");
         if (refreshMetadata()) {
             totalSize = status.currentDownloadSize.load();
         } else {
@@ -872,26 +982,31 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         }
         err.clear();
         uint64_t totalBefore = status.totalDownloadedBytes.load();
-        logLine("Begin stream attempt " + std::to_string(attempt + 1) +
-                " range=" + (useRange ? "true" : "false") +
-                " haveBytes=" + std::to_string(haveBytes) +
-                " totalSize=" + std::to_string(totalSize));
-        okStream = streamDownload(g.downloadUrl, auth, useRange, haveBytes, totalSize, partSize, tmpDir, status, cfg, err);
+        logLine("Begin stream attempt " + std::to_string(attempt + 1) + " range=" + (useRange ? "true" : "false") +
+                " haveBytes=" + std::to_string(haveBytes) + " totalSize=" + std::to_string(totalSize));
+        okStream =
+            streamDownload(g.downloadUrl, auth, useRange, haveBytes, totalSize, partSize, tmpDir, status, cfg, err);
         if (!okStream) {
             logLine("Download attempt " + std::to_string(attempt + 1) + " failed: " + err);
             // Roll back bytes credited during this failed attempt so overall doesn't exceed 100%.
             uint64_t totalAfter = status.totalDownloadedBytes.load();
             if (totalAfter > totalBefore) {
                 uint64_t delta = totalAfter - totalBefore;
-                if (delta > totalAfter) delta = totalAfter; // safety
+                if (delta > totalAfter) {
+                    delta = totalAfter; // safety
+                }
                 status.totalDownloadedBytes.fetch_sub(delta);
             }
             status.currentDownloadedBytes.store(haveBytes);
             attempt++;
-            if (gCtx.stopRequested.load()) break;
+            if (gCtx.stopRequested.load()) {
+                break;
+            }
             // Backoff between attempts (capped) to be friendlier on slow/unstable links.
             int backoffMs = 500 * attempt;
-            if (backoffMs > kMaxRetryBackoffMs) backoffMs = kMaxRetryBackoffMs;
+            if (backoffMs > kMaxRetryBackoffMs) {
+                backoffMs = kMaxRetryBackoffMs;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(backoffMs));
             if (!err.empty() && err.find("HTTP status 404") != std::string::npos) {
                 // Stale URL (manifest pointing to old file_id). Try to refresh once.
@@ -915,7 +1030,9 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
                         if (n.size() > 5 && n.substr(n.size() - 5) == ".part") {
                             std::string p = tmpDir + "/" + n;
                             struct stat st{};
-                            if (stat(p.c_str(), &st) == 0) newHave += (uint64_t)st.st_size;
+                            if (stat(p.c_str(), &st) == 0) {
+                                newHave += (uint64_t)st.st_size;
+                            }
                         }
                     }
                     closedir(d);
@@ -947,11 +1064,17 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         relOut = sanitizeRelativePath(spec->name);
     } else {
         relOut = sanitizeRelativePath(g.title);
-        if (relOut.empty()) relOut = "rom";
-        if (!idSuffix.empty()) relOut += "_" + idSuffix;
+        if (relOut.empty()) {
+            relOut = "rom";
+        }
+        if (!idSuffix.empty()) {
+            relOut += "_" + idSuffix;
+        }
         relOut += ".nsp";
     }
-    if (relOut.empty()) relOut = "rom_" + idSuffix + ".nsp";
+    if (relOut.empty()) {
+        relOut = "rom_" + idSuffix + ".nsp";
+    }
     std::filesystem::path finalPath = std::filesystem::path(baseDir) / std::filesystem::path(relOut);
     ensureDirectory(finalPath.parent_path().string());
     // If the final path already exists and matches expected size, treat as complete.
@@ -1043,7 +1166,9 @@ static bool downloadBundle(const DownloadBundle& bundle, Status& status, const C
 static void workerLoop() {
     Status* st = gCtx.status;
     Config cfg = gCtx.cfg;
-    if (!st) return;
+    if (!st) {
+        return;
+    }
     // NOTE: this thread mutates Status; use Status::mutex to guard non-atomic fields.
     st->downloadWorkerRunning.store(true);
     {
@@ -1053,10 +1178,14 @@ static void workerLoop() {
         st->totalDownloadedBytes.store(0);
         for (auto& q : st->downloadQueue) {
             uint64_t sz = q.bundle.totalSize();
-            if (sz == 0) sz = q.game.sizeBytes;
+            if (sz == 0) {
+                sz = q.game.sizeBytes;
+            }
             st->totalDownloadBytes.fetch_add(sz);
         }
-        for (auto& q : st->downloadQueue) q.state = QueueState::Pending;
+        for (auto& q : st->downloadQueue) {
+            q.state = QueueState::Pending;
+        }
         st->downloadQueueRevision++;
     }
     setDownloadFailureState(*st, false, "");
@@ -1064,25 +1193,29 @@ static void workerLoop() {
     logLine("Worker start, total bytes=" + std::to_string(st->totalDownloadBytes.load()));
     while (true) {
         QueueItem next;
-            {
-                std::lock_guard<std::mutex> lock(st->mutex);
-                if (st->downloadQueue.empty() || gCtx.stopRequested.load()) break;
-                st->currentDownloadIndex.store(0);
-                next = st->downloadQueue.front(); // copy
-                if (next.bundle.files.empty()) {
-                    next.bundle = bundleFromGame(next.game);
-                    st->downloadQueue.front().bundle = next.bundle;
-                }
-                // Prime UI fields for the next item.
-                uint64_t bundleSize = next.bundle.totalSize();
-                if (bundleSize == 0) bundleSize = next.game.sizeBytes;
-                st->currentDownloadTitle = next.bundle.title.empty() ? next.game.title : next.bundle.title;
-                st->currentDownloadSize.store(bundleSize);
-                st->currentDownloadedBytes.store(0);
-                st->currentDownloadFileCount.store(next.bundle.files.empty() ? 1 : next.bundle.files.size());
-                st->downloadQueue.front().state = QueueState::Downloading;
-                st->downloadQueueRevision++;
+        {
+            std::lock_guard<std::mutex> lock(st->mutex);
+            if (st->downloadQueue.empty() || gCtx.stopRequested.load()) {
+                break;
             }
+            st->currentDownloadIndex.store(0);
+            next = st->downloadQueue.front(); // copy
+            if (next.bundle.files.empty()) {
+                next.bundle = bundleFromGame(next.game);
+                st->downloadQueue.front().bundle = next.bundle;
+            }
+            // Prime UI fields for the next item.
+            uint64_t bundleSize = next.bundle.totalSize();
+            if (bundleSize == 0) {
+                bundleSize = next.game.sizeBytes;
+            }
+            st->currentDownloadTitle = next.bundle.title.empty() ? next.game.title : next.bundle.title;
+            st->currentDownloadSize.store(bundleSize);
+            st->currentDownloadedBytes.store(0);
+            st->currentDownloadFileCount.store(next.bundle.files.empty() ? 1 : next.bundle.files.size());
+            st->downloadQueue.front().state = QueueState::Downloading;
+            st->downloadQueueRevision++;
+        }
         setDownloadFailureState(*st, false, "");
         if (!downloadBundle(next.bundle, *st, cfg)) {
             bool wasStopped = gCtx.stopRequested.load();
@@ -1170,19 +1303,28 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
     namespace fs = std::filesystem;
     outError.clear();
     const fs::path tempRoot = fs::path(cfg.downloadDir) / "temp";
-    if (!fs::exists(tempRoot)) return true; // nothing to load
+    if (!fs::exists(tempRoot)) {
+        return true; // nothing to load
+    }
 
     struct Found {
         Manifest manifest;
         fs::path dirPath;
         std::string platformSlug;
     };
+
     std::vector<Found> manifests;
     for (const auto& entry : fs::recursive_directory_iterator(tempRoot)) {
-        if (!entry.is_regular_file()) continue;
-        if (entry.path().filename() != "manifest.json") continue;
+        if (!entry.is_regular_file()) {
+            continue;
+        }
+        if (entry.path().filename() != "manifest.json") {
+            continue;
+        }
         Manifest m;
-        if (!readManifestFile(entry.path().string(), m)) continue;
+        if (!readManifestFile(entry.path().string(), m)) {
+            continue;
+        }
         fs::path parent = entry.path().parent_path();
         // temp/<platform>/<rom>/<file>/... -> extract platform slug as first element after tempRoot
         std::string platSlug = "unknown";
@@ -1201,28 +1343,40 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
     std::lock_guard<std::mutex> lock(status.mutex);
     for (const auto& found : manifests) {
         const Manifest& m = found.manifest;
-        auto alreadyQ = std::find_if(status.downloadQueue.begin(), status.downloadQueue.end(),
-            [&](const QueueItem& qi) {
+        auto alreadyQ =
+            std::find_if(status.downloadQueue.begin(), status.downloadQueue.end(), [&](const QueueItem& qi) {
                 if (!m.rommId.empty()) {
-                    if (qi.game.id != m.rommId) return false;
+                    if (qi.game.id != m.rommId) {
+                        return false;
+                    }
                 } else if (qi.game.fsName != m.fsName) {
                     return false;
                 }
-                if (!m.fileId.empty()) return qi.game.fileId == m.fileId;
+                if (!m.fileId.empty()) {
+                    return qi.game.fileId == m.fileId;
+                }
                 return true;
             });
-        if (alreadyQ != status.downloadQueue.end()) continue;
-        auto already = std::find_if(status.downloadHistory.begin(), status.downloadHistory.end(),
-            [&](const QueueItem& qi) {
+        if (alreadyQ != status.downloadQueue.end()) {
+            continue;
+        }
+        auto already =
+            std::find_if(status.downloadHistory.begin(), status.downloadHistory.end(), [&](const QueueItem& qi) {
                 if (!m.rommId.empty()) {
-                    if (qi.game.id != m.rommId) return false;
+                    if (qi.game.id != m.rommId) {
+                        return false;
+                    }
                 } else if (qi.game.fsName != m.fsName) {
                     return false;
                 }
-                if (!m.fileId.empty()) return qi.game.fileId == m.fileId;
+                if (!m.fileId.empty()) {
+                    return qi.game.fileId == m.fileId;
+                }
                 return true;
             });
-        if (already != status.downloadHistory.end()) continue;
+        if (already != status.downloadHistory.end()) {
+            continue;
+        }
         QueueItem qi;
         qi.game.id = m.rommId;
         qi.game.fileId = m.fileId;
@@ -1234,8 +1388,7 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
         qi.state = QueueState::Resumable;
         qi.error = "Resume available";
         bool allDone = !m.parts.empty() &&
-                       std::all_of(m.parts.begin(), m.parts.end(),
-                                   [](const ManifestPart& p){ return p.completed; });
+                       std::all_of(m.parts.begin(), m.parts.end(), [](const ManifestPart& p) { return p.completed; });
         if (allDone) {
             qi.state = QueueState::Completed;
             qi.error.clear();
@@ -1246,7 +1399,9 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
         }
         status.downloadHistory.push_back(qi);
     }
-    if (!manifests.empty()) status.downloadHistoryRevision++;
+    if (!manifests.empty()) {
+        status.downloadHistoryRevision++;
+    }
     return true;
 }
 

@@ -38,7 +38,7 @@ struct HttpRequestOptions {
     int timeoutSec{0};
     bool keepAlive{false};
     bool decodeChunked{true};
-    size_t maxBodyBytes{0}; // 0 = unlimited
+    size_t maxBodyBytes{0};      // 0 = unlimited
     bool followRedirects{false}; // off by default (avoid auth leaks / unexpected cross-host redirects)
     std::atomic<bool>* cancelRequested{nullptr};
     std::atomic<int>* activeSocketFd{nullptr};
@@ -49,20 +49,14 @@ struct HttpTransaction {
     std::string body;
 };
 
-bool httpRequestBuffered(const std::string& method,
-                         const std::string& url,
+bool httpRequestBuffered(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
-                         const HttpRequestOptions& options,
-                         HttpTransaction& out,
-                         std::string& err);
+                         const HttpRequestOptions& options, HttpTransaction& out, std::string& err);
 
-bool httpRequestStreamed(const std::string& method,
-                         const std::string& url,
+bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
-                         const HttpRequestOptions& options,
-                         ParsedHttpResponse& outHeaders,
-                         const std::function<bool(const char*, size_t)>& onData,
-                         std::string& err);
+                         const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
+                         const std::function<bool(const char*, size_t)>& onData, std::string& err);
 
 // Best-effort shutdown for the HTTP stack (libcurl TLS/global state).
 // Intended to be called during app shutdown after all background HTTP workers have stopped.

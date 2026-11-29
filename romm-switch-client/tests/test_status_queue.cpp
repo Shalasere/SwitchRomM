@@ -55,9 +55,15 @@ TEST_CASE("queue item state and error fields survive copies") {
 
 TEST_CASE("enqueue dedup by fileId/fsName") {
     romm::Status st;
-    romm::Game a; a.fileId = "123"; a.fsName = "foo.nsp";
-    romm::Game b; b.fileId = "123"; b.fsName = "bar.nsp"; // same id, different name
-    romm::Game c; c.fileId = "456"; c.fsName = "foo.nsp"; // same name, different id
+    romm::Game a;
+    a.fileId = "123";
+    a.fsName = "foo.nsp";
+    romm::Game b;
+    b.fileId = "123";
+    b.fsName = "bar.nsp"; // same id, different name
+    romm::Game c;
+    c.fileId = "456";
+    c.fsName = "foo.nsp"; // same name, different id
 
     auto enqueue = [&](const romm::Game& g) {
         std::lock_guard<std::mutex> lock(st.mutex);

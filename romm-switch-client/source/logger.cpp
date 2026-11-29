@@ -45,33 +45,50 @@ void shutdownLogFile() {
     }
 }
 
-void setLogLevel(LogLevel level) { gMinLevel = level; }
+void setLogLevel(LogLevel level) {
+    gMinLevel = level;
+}
 
 void setLogLevelFromString(const std::string& level) {
     std::string l;
     l.reserve(level.size());
-    for (char c : level) l.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    if (l == "debug") gMinLevel = LogLevel::Debug;
-    else if (l == "warn") gMinLevel = LogLevel::Warn;
-    else if (l == "error") gMinLevel = LogLevel::Error;
-    else gMinLevel = LogLevel::Info;
+    for (char c : level) {
+        l.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (l == "debug") {
+        gMinLevel = LogLevel::Debug;
+    } else if (l == "warn") {
+        gMinLevel = LogLevel::Warn;
+    } else if (l == "error") {
+        gMinLevel = LogLevel::Error;
+    } else {
+        gMinLevel = LogLevel::Info;
+    }
 }
 
 static void logInternal(LogLevel level, const std::string& tag, const std::string& msg) {
-    if (level < gMinLevel) return;
+    if (level < gMinLevel) {
+        return;
+    }
     std::string line = "[" + tag + "] " + msg;
     // Write to stdio (nxlink), debug SVC, and append to sdmc log file
     // stdout/nxlink + debug monitor
     std::cout << line << std::endl;
     printf("%s\n", line.c_str());
     svcOutputDebugString(line.c_str(), line.size());
-    if (!gLogReady) return;
+    if (!gLogReady) {
+        return;
+    }
 
     std::lock_guard<std::mutex> lock(gLogMutex);
-    if (!gLogReady) return;
+    if (!gLogReady) {
+        return;
+    }
 
     auto rotate = []() {
-        if (gLogFile.is_open()) gLogFile.close();
+        if (gLogFile.is_open()) {
+            gLogFile.close();
+        }
         std::error_code ec;
         std::filesystem::path p(kLogPath);
         std::filesystem::path rotated = p;
@@ -99,10 +116,24 @@ static void logInternal(LogLevel level, const std::string& tag, const std::strin
     }
 }
 
-void logLine(const std::string& msg) { logInternal(LogLevel::Info, "APP", msg); }
-void logDebug(const std::string& msg, const std::string& tag) { logInternal(LogLevel::Debug, tag, msg); }
-void logInfo(const std::string& msg, const std::string& tag) { logInternal(LogLevel::Info, tag, msg); }
-void logWarn(const std::string& msg, const std::string& tag) { logInternal(LogLevel::Warn, tag, msg); }
-void logError(const std::string& msg, const std::string& tag) { logInternal(LogLevel::Error, tag, msg); }
+void logLine(const std::string& msg) {
+    logInternal(LogLevel::Info, "APP", msg);
+}
+
+void logDebug(const std::string& msg, const std::string& tag) {
+    logInternal(LogLevel::Debug, tag, msg);
+}
+
+void logInfo(const std::string& msg, const std::string& tag) {
+    logInternal(LogLevel::Info, tag, msg);
+}
+
+void logWarn(const std::string& msg, const std::string& tag) {
+    logInternal(LogLevel::Warn, tag, msg);
+}
+
+void logError(const std::string& msg, const std::string& tag) {
+    logInternal(LogLevel::Error, tag, msg);
+}
 
 } // namespace romm

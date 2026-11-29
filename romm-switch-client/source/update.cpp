@@ -10,9 +10,13 @@ namespace romm {
 
 static std::string trimCopy(const std::string& s) {
     size_t a = 0;
-    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) a++;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) {
+        a++;
+    }
     size_t b = s.size();
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) b--;
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) {
+        b--;
+    }
     return s.substr(a, b - a);
 }
 
@@ -28,7 +32,9 @@ bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, s
 
     auto getStr = [&](const char* key, std::string& dst) {
         auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::String) dst = it->second.str;
+        if (it != obj.end() && it->second.type == mini::Value::Type::String) {
+            dst = it->second.str;
+        }
     };
 
     getStr("tag_name", out.tagName);
@@ -40,17 +46,27 @@ bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, s
     auto itAssets = obj.find("assets");
     if (itAssets != obj.end() && itAssets->second.type == mini::Value::Type::Array) {
         for (const auto& v : itAssets->second.array) {
-            if (v.type != mini::Value::Type::Object) continue;
+            if (v.type != mini::Value::Type::Object) {
+                continue;
+            }
             GitHubAsset a;
             auto itN = v.object.find("name");
-            if (itN != v.object.end() && itN->second.type == mini::Value::Type::String) a.name = itN->second.str;
+            if (itN != v.object.end() && itN->second.type == mini::Value::Type::String) {
+                a.name = itN->second.str;
+            }
             auto itU = v.object.find("browser_download_url");
-            if (itU != v.object.end() && itU->second.type == mini::Value::Type::String) a.downloadUrl = itU->second.str;
+            if (itU != v.object.end() && itU->second.type == mini::Value::Type::String) {
+                a.downloadUrl = itU->second.str;
+            }
             auto itS = v.object.find("size");
             if (itS != v.object.end() && itS->second.type == mini::Value::Type::Number) {
-                if (itS->second.number > 0) a.sizeBytes = static_cast<uint64_t>(itS->second.number);
+                if (itS->second.number > 0) {
+                    a.sizeBytes = static_cast<uint64_t>(itS->second.number);
+                }
             }
-            if (!a.name.empty() || !a.downloadUrl.empty()) out.assets.push_back(std::move(a));
+            if (!a.name.empty() || !a.downloadUrl.empty()) {
+                out.assets.push_back(std::move(a));
+            }
         }
     }
 
@@ -63,7 +79,9 @@ bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, s
 
 std::string normalizeVersionTag(const std::string& tagOrVersion) {
     std::string s = trimCopy(tagOrVersion);
-    if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.erase(0, 1);
+    if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) {
+        s.erase(0, 1);
+    }
     return trimCopy(s);
 }
 
@@ -74,8 +92,11 @@ static std::vector<int64_t> parseVersionParts(const std::string& s) {
     std::string clean;
     clean.reserve(v.size());
     for (char c : v) {
-        if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') clean.push_back(c);
-        else break;
+        if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') {
+            clean.push_back(c);
+        } else {
+            break;
+        }
     }
     std::stringstream ss(clean);
     std::string tok;
@@ -86,10 +107,14 @@ static std::vector<int64_t> parseVersionParts(const std::string& s) {
         }
         char* endp = nullptr;
         long long n = std::strtoll(tok.c_str(), &endp, 10);
-        if (endp == tok.c_str()) n = 0;
+        if (endp == tok.c_str()) {
+            n = 0;
+        }
         parts.push_back(static_cast<int64_t>(n));
     }
-    while (!parts.empty() && parts.back() == 0) parts.pop_back();
+    while (!parts.empty() && parts.back() == 0) {
+        parts.pop_back();
+    }
     return parts;
 }
 
@@ -100,26 +125,32 @@ int compareVersions(const std::string& a, const std::string& b) {
     pa.resize(n, 0);
     pb.resize(n, 0);
     for (size_t i = 0; i < n; ++i) {
-        if (pa[i] < pb[i]) return -1;
-        if (pa[i] > pb[i]) return 1;
+        if (pa[i] < pb[i]) {
+            return -1;
+        }
+        if (pa[i] > pb[i]) {
+            return 1;
+        }
     }
     return 0;
 }
 
 static bool endsWithCaseInsensitive(const std::string& s, const std::string& suf) {
-    if (s.size() < suf.size()) return false;
+    if (s.size() < suf.size()) {
+        return false;
+    }
     size_t off = s.size() - suf.size();
     for (size_t i = 0; i < suf.size(); ++i) {
         char a = s[off + i];
         char b = suf[i];
-        if (std::tolower(static_cast<unsigned char>(a)) != std::tolower(static_cast<unsigned char>(b))) return false;
+        if (std::tolower(static_cast<unsigned char>(a)) != std::tolower(static_cast<unsigned char>(b))) {
+            return false;
+        }
     }
     return true;
 }
 
-bool pickReleaseNroAsset(const GitHubRelease& rel,
-                         GitHubAsset& out,
-                         std::string& outError,
+bool pickReleaseNroAsset(const GitHubRelease& rel, GitHubAsset& out, std::string& outError,
                          const std::string& preferredName) {
     out = GitHubAsset{};
     outError.clear();
@@ -146,4 +177,3 @@ bool pickReleaseNroAsset(const GitHubRelease& rel,
 }
 
 } // namespace romm
-
