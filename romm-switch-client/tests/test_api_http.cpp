@@ -136,7 +136,7 @@ TEST_CASE("parseHttpResponseHeaders parses Content-Range with wildcard total") {
     REQUIRE_FALSE(parsed.hasContentRangeTotal);
 }
 
-TEST_CASE("parseHttpResponseHeaders parses Connection close and Location") {
+TEST_CASE("parseHttpResponseHeaders parses Location") {
     const std::string headers = "HTTP/1.1 302 Found\r\n"
                                 "Connection: close\r\n"
                                 "Location: https://example.com/new";
@@ -145,7 +145,6 @@ TEST_CASE("parseHttpResponseHeaders parses Connection close and Location") {
     bool ok = romm::parseHttpResponseHeaders(headers, parsed, err);
     REQUIRE(ok);
     REQUIRE(err.empty());
-    REQUIRE(parsed.connectionClose);
     REQUIRE(parsed.location == "https://example.com/new");
 }
 

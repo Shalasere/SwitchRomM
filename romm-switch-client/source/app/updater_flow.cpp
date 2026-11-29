@@ -44,7 +44,6 @@ UpdateCheckResult checkLatestRelease(const UpdateCheckRequest& req) {
     HttpRequestOptions opt;
     opt.timeoutSec = requestTimeoutSec(req.config);
     opt.keepAlive = true;
-    opt.decodeChunked = true;
     opt.maxBodyBytes = kMaxReleaseJsonBytes;
     const std::vector<std::pair<std::string, std::string>> headers = {
         {"User-Agent", "romm-switch-client"},
@@ -166,7 +165,6 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
     HttpRequestOptions opt;
     opt.timeoutSec = requestTimeoutSec(req.config);
     opt.keepAlive = false;
-    opt.decodeChunked = true;
     opt.followRedirects = true;               // GitHub serves release assets from a CDN via redirect
     opt.maxBodyBytes = req.expectedSizeBytes; // never write more than the release says it is
     const std::vector<std::pair<std::string, std::string>> headers = {

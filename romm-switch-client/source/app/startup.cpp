@@ -81,6 +81,10 @@ void startSystemServices() {
     setvbuf(stderr, nullptr, _IONBF, 0);
     initializeSockets();
     redirectDebugOutput();
+    std::string curlError;
+    if (!httpInit(curlError)) {
+        std::fprintf(stderr, "HTTP init failed: %s\n", curlError.c_str());
+    }
     nifmInitialize(NifmServiceType_User);
     fsdevMountSdmc();
     timeInitialize();

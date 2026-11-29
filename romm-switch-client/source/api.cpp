@@ -35,113 +35,6 @@ constexpr size_t kDefaultApiPageLimit = 300;
 constexpr size_t kDefaultRemoteSearchLimit = 250;
 } // namespace
 
-bool parseHttpUrl(const std::string& url, std::string& host, std::string& portStr, std::string& path,
-                  std::string& err) {
-    bool https = false;
-    size_t schemeLen = 0;
-    if (url.rfind("http://", 0) == 0) {
-        https = false;
-        schemeLen = 7;
-    } else if (url.rfind("https://", 0) == 0) {
-        https = true;
-        schemeLen = 8;
-    } else {
-        err = "URL must start with http:// or https://";
-        return false;
-    }
-
-    std::string rest = url.substr(schemeLen);
-    std::string hostport;
-    auto slash = rest.find('/');
-    if (slash == std::string::npos) {
-        hostport = rest;
-        path = "/";
-    } else {
-        hostport = rest.substr(0, slash);
-        path = rest.substr(slash); // includes '/'
-    }
-
-    host = hostport;
-    portStr = https ? "443" : "80";
-    auto colon = hostport.find(':');
-    if (colon != std::string::npos) {
-        host = hostport.substr(0, colon);
-        portStr = hostport.substr(colon + 1);
-        if (portStr.empty()) {
-            portStr = https ? "443" : "80";
-        }
-    }
-
-    if (host.empty()) {
-        err = "Bad URL: missing host";
-        return false;
-    }
-    if (path.empty()) {
-        path = "/";
-    }
-
-    return true;
-}
-
-bool decodeChunkedBody(const std::string& body, std::string& decoded) {
-    decoded.clear();
-    size_t pos = 0;
-    while (pos < body.size()) {
-        size_t lineEnd = body.find("\r\n", pos);
-        if (lineEnd == std::string::npos) {
-            // malformed
-            return false;
-        }
-        std::string lenLine = body.substr(pos, lineEnd - pos);
-        // strip optional chunk extensions
-        auto sc = lenLine.find(';');
-        if (sc != std::string::npos) {
-            lenLine = lenLine.substr(0, sc);
-        }
-        // trim spaces
-        while (!lenLine.empty() && isspace(static_cast<unsigned char>(lenLine.front()))) {
-            lenLine.erase(lenLine.begin());
-        }
-        while (!lenLine.empty() && isspace(static_cast<unsigned char>(lenLine.back()))) {
-            lenLine.pop_back();
-        }
-
-        char* endptr = nullptr;
-        errno = 0;
-        long chunkSize = std::strtol(lenLine.c_str(), &endptr, 16);
-        bool badNumber = (endptr == lenLine.c_str()) || (errno == ERANGE);
-        if (badNumber) {
-            return false;
-        }
-        if (chunkSize == 0) {
-            // Require trailing CRLF after the zero-size chunk.
-            if (lineEnd + 4 > body.size()) {
-                return false;
-            }
-            if (body[lineEnd + 2] != '\r' || body[lineEnd + 3] != '\n') {
-                return false;
-            }
-            return true;
-        }
-        pos = lineEnd + 2; // skip CRLF
-        if (pos + static_cast<size_t>(chunkSize) > body.size()) {
-            // incomplete chunk
-            return false;
-        }
-        decoded.append(body, pos, static_cast<size_t>(chunkSize));
-        pos += static_cast<size_t>(chunkSize);
-        // skip trailing CRLF after chunk data
-        if (pos + 2 > body.size()) {
-            return false;
-        }
-        if (body[pos] != '\r' || body[pos + 1] != '\n') {
-            return false;
-        }
-        pos += 2;
-    }
-    return true;
-}
-
 constexpr size_t kMaxBufferedResponseBytes = 32 * 1024 * 1024;
 
 #ifndef UNIT_TEST
@@ -154,7 +47,6 @@ bool httpRequest(const std::string& method, const std::string& url,
     HttpRequestOptions options;
     options.timeoutSec = timeoutSec;
     options.keepAlive = true;
-    options.decodeChunked = true;
     options.cancelRequested = cancel;
     // Buffered in memory: API pages and cover images. Generous for a large library page, small
     // enough that a misbehaving server cannot exhaust the console's memory.
@@ -168,6 +60,7 @@ bool httpRequest(const std::string& method, const std::string& url,
     resp.statusCode = tx.parsed.statusCode;
     resp.statusText = tx.parsed.statusText;
     resp.headersRaw = tx.parsed.headersRaw;
+    resp.location = tx.parsed.location;
     resp.body = std::move(tx.body);
     return true;
 }
@@ -254,33 +147,6 @@ bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
 }
 #endif
 
-static std::string headerValue(const std::string& headersRaw, const std::string& wantedLower) {
-    std::istringstream hs(headersRaw);
-    std::string line;
-    while (std::getline(hs, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        auto colon = line.find(':');
-        if (colon == std::string::npos) {
-            continue;
-        }
-        std::string key = line.substr(0, colon);
-        for (auto& c : key) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        if (key != wantedLower) {
-            continue;
-        }
-        std::string val = line.substr(colon + 1);
-        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) {
-            val.erase(val.begin());
-        }
-        return val;
-    }
-    return {};
-}
-
 static bool shouldRetryHttpStatus(int status) {
     return status == 408 || status == 425 || status == 429 || (status >= 500 && status <= 599);
 }
@@ -289,9 +155,8 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
     std::string err =
         "HTTP " + std::to_string(resp.statusCode) + (resp.statusText.empty() ? "" : (" " + resp.statusText));
     if (resp.statusCode >= 300 && resp.statusCode < 400) {
-        std::string location = headerValue(resp.headersRaw, "location");
-        if (!location.empty()) {
-            err += " redirect to " + location + " (redirects disabled; auth is not forwarded cross-host)";
+        if (!resp.location.empty()) {
+            err += " redirect to " + resp.location + " (redirects disabled; auth is not forwarded cross-host)";
         } else {
             err += " redirect (redirects disabled; auth is not forwarded cross-host)";
         }

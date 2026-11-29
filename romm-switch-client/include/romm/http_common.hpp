@@ -20,9 +20,7 @@ struct ParsedHttpResponse {
     bool hasContentRange{false};
     uint64_t contentRangeTotal{0};
     bool hasContentRangeTotal{false};
-    bool chunked{false};
     bool acceptRanges{false};
-    bool connectionClose{false};
     std::string headersRaw;
     std::string location;
     std::string etag;
@@ -37,7 +35,6 @@ struct HttpRequestOptions {
     std::string requestBody; // Optional request payload; lifetime spans the transaction.
     int timeoutSec{0};
     bool keepAlive{false};
-    bool decodeChunked{true};
     size_t maxBodyBytes{0};                      // 0 = unlimited
     bool stopAtMaxBody{false};                   // buffered: stop at maxBodyBytes but still return the headers (probes)
     bool followRedirects{false};                 // off by default (avoid auth leaks / unexpected cross-host redirects)
@@ -57,6 +54,10 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
                          const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
                          const std::function<bool(const char*, size_t)>& onData, std::string& err);
+
+// Initialise libcurl once, at startup, before any worker thread makes a request. Requests also
+// call it, so skipping it is safe; calling it first keeps initialisation off the worker threads.
+bool httpInit(std::string& err);
 
 // Best-effort shutdown for the HTTP stack (libcurl TLS/global state).
 // Intended to be called during app shutdown after all background HTTP workers have stopped.

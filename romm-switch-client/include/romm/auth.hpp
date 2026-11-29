@@ -1,6 +1,7 @@
 #pragma once
 
-#include "romm/api.hpp"
+#include "romm/config.hpp"
+#include "romm/server_url.hpp"
 #include "romm/util.hpp"
 #include <algorithm>
 #include <cctype>

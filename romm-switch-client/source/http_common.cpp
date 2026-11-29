@@ -97,7 +97,6 @@ struct CurlStreamWriteState {
     ParsedHttpResponse* parsed{nullptr};
     bool headersParsed{false};
     bool parseFailed{false};
-    bool chunkedRejected{false};
     bool sinkAborted{false};
     bool sizeExceeded{false};
     uint64_t streamed{0};
@@ -245,10 +244,6 @@ static size_t curlStreamWriteCallback(char* ptr, size_t size, size_t nmemb, void
             return 0;
         }
         state->headersParsed = true;
-        if (state->parsed->chunked) {
-            state->chunkedRejected = true;
-            return 0;
-        }
     }
 
     if (state->options && state->options->maxBodyBytes > 0 && state->streamed + n > state->options->maxBodyBytes) {
@@ -386,10 +381,6 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
     if (!parseCurlResponseHeaders(headerState, out.parsed, err)) {
         return false;
     }
-    if (!options.decodeChunked && out.parsed.chunked) {
-        err = "Chunked transfer not supported";
-        return false;
-    }
     if (options.maxBodyBytes > 0 && out.body.size() > options.maxBodyBytes && !options.stopAtMaxBody) {
         err = "HTTP body exceeds configured max size";
         return false;
@@ -465,8 +456,6 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
             err = "Sink aborted";
         } else if (writeState.sizeExceeded) {
             err = "HTTP body exceeds configured max size";
-        } else if (writeState.chunkedRejected) {
-            err = "Chunked encoding not supported for streaming downloads";
         } else if (writeState.parseFailed) {
             err = writeState.parseErr;
         } else if (rc == CURLE_OPERATION_TIMEDOUT) {
@@ -477,10 +466,6 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
         return false;
     }
 
-    if (writeState.chunkedRejected || outHeaders.chunked) {
-        err = "Chunked encoding not supported for streaming downloads";
-        return false;
-    }
     if (options.maxBodyBytes > 0 && writeState.streamed > options.maxBodyBytes) {
         err = "HTTP body exceeds configured max size";
         return false;
@@ -499,6 +484,15 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
     (void)onData;
     err = "httpRequestStreamed unavailable in UNIT_TEST";
     return false;
+#endif
+}
+
+bool httpInit(std::string& err) {
+#ifndef UNIT_TEST
+    return ensureCurlGlobalInit(err);
+#else
+    err.clear();
+    return true;
 #endif
 }
 

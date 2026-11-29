@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "romm/server_url.hpp"
 #include "romm/config.hpp"
 #include "api_test_hooks.hpp"
 

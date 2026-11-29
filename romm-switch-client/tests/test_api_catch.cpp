@@ -1,5 +1,6 @@
 #define CATCH_CONFIG_MAIN
 #include "catch.hpp"
+#include "romm/server_url.hpp"
 #include <vector>
 #include "api_test_hooks.hpp"
 #include "romm/api.hpp"
@@ -44,54 +45,6 @@ TEST_CASE("parseHttpUrl missing host fails") {
     bool ok = romm::parseHttpUrl("http:///path", host, port, path, err);
     REQUIRE_FALSE(ok);
     REQUIRE_FALSE(err.empty());
-}
-
-TEST_CASE("decodeChunkedBody valid") {
-    std::string decoded;
-    std::string body = "4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE(ok);
-    REQUIRE(decoded == "Wikipedia");
-}
-
-TEST_CASE("decodeChunkedBody valid uppercase hex and extensions") {
-    std::string decoded;
-    // Chunk size 0xA with an extension; then zero chunk
-    std::string body = "A;ext=1\r\n0123456789\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE(ok);
-    REQUIRE(decoded == "0123456789");
-}
-
-TEST_CASE("decodeChunkedBody malformed chunk size") {
-    std::string decoded;
-    std::string body = "4\r\nWiki\r\nZ\r\nbad\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
-TEST_CASE("decodeChunkedBody missing final CRLF") {
-    std::string decoded;
-    // Missing trailing CRLF after zero chunk
-    std::string body = "1\r\na\r\n0\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
-TEST_CASE("decodeChunkedBody incomplete data fails") {
-    std::string decoded;
-    // Declares 4 bytes, only 2 provided
-    std::string body = "4\r\nWi\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
-TEST_CASE("decodeChunkedBody bad CRLF after chunk") {
-    std::string decoded;
-    // No CRLF after data
-    std::string body = "1\r\naXX0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
 }
 
 TEST_CASE("base64Encode matches expected") {

@@ -28,7 +28,6 @@ static bool measureSpeed(const std::string& url, const std::string& authorizatio
     HttpRequestOptions options;
     options.timeoutSec = timeoutSec;
     options.keepAlive = false;
-    options.decodeChunked = false;
     options.cancelRequested = cancel;
 
     ParsedHttpResponse parsed;

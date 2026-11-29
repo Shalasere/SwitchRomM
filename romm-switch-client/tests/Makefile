@@ -69,7 +69,7 @@ clean:
 	rm -f $(TARGET)
 
 # Real host HTTP/download path: no UNIT_TEST define and no downloader stubs.
-HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
+HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/server_url.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
                 ../source/filesystem.cpp ../source/manifest.cpp ../source/http_common.cpp ../source/http_headers.cpp \
                 ../source/downloader.cpp ../source/download_storage.cpp ../source/download_transfer.cpp ../source/queue_store.cpp ../source/speed_test.cpp \
                 host_download.cpp logger_stub.cpp

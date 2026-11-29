@@ -114,8 +114,8 @@ private:
     int currentPart_{-1};
 };
 
-// Check the response before writing anything: right status for a fresh or resumed download, no
-// chunked encoding, and a body at least as long as expected. May narrow `expectedBody` to what
+// Check the response before writing anything: right status for a fresh or resumed download, and
+// a body at least as long as expected. May narrow `expectedBody` to what
 // the server says it will send.
 bool validateStreamHeaders(const ParsedHttpResponse& headers, const StreamRequest& req, uint64_t& expectedBody,
                            std::string& err) {
@@ -135,10 +135,6 @@ bool validateStreamHeaders(const ParsedHttpResponse& headers, const StreamReques
     }
     if (!req.useRange && statusCode != 200) {
         err = "Unexpected HTTP status " + std::to_string(statusCode);
-        return false;
-    }
-    if (headers.chunked) {
-        err = "Chunked transfer not supported for streaming downloads";
         return false;
     }
     if (headers.hasContentRange) {
@@ -295,7 +291,6 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
         HttpRequestOptions opts;
         opts.timeoutSec = timeoutSec;
         opts.keepAlive = false;
-        opts.decodeChunked = true;
         opts.cancelRequested = &stop;
         // The probe only needs headers (and one byte); a server ignoring the Range must not be
         // able to make it buffer the whole file in memory.
@@ -394,7 +389,6 @@ bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg,
     HttpRequestOptions opts;
     opts.timeoutSec = timeoutSec;
     opts.keepAlive = false;
-    opts.decodeChunked = false;
     opts.cancelRequested = &stop;
 
     std::string streamErr;
