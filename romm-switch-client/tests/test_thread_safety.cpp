@@ -7,26 +7,25 @@
 // Basic multithreaded smoke to ensure mutex-guarded access patterns hold up under concurrent reads/writes.
 TEST_CASE("concurrent access to Status guarded by mutex") {
     romm::Status st;
-    std::atomic<bool> stop{false};
+    constexpr int kItems = 500;
+    // Catch2 assertions are not thread-safe: threads only count violations and the
+    // main thread asserts after joining, which also keeps the assertion count fixed.
+    std::atomic<int> outOfRange{0};
 
-    // Writer thread: append games under the mutex.
-    std::thread writer([&](){
-        for (int i = 0; i < 500; ++i) {
-            if (stop.load()) break;
+    std::thread writer([&]() {
+        for (int i = 0; i < kItems; ++i) {
             std::lock_guard<std::mutex> lock(st.mutex);
             romm::Game g;
             g.id = std::to_string(i);
             g.title = "Game " + std::to_string(i);
             g.sizeBytes = static_cast<uint64_t>(i * 1024);
             st.downloadQueue.push_back(romm::QueueItem{g, romm::QueueState::Pending, ""});
-            // Clamp selection to end.
             st.selectedQueueIndex = static_cast<int>(st.downloadQueue.size()) - 1;
         }
     });
 
-    // Reader thread: snapshot sizes under the mutex and verify indices stay in range.
-    std::thread reader([&](){
-        for (int j = 0; j < 500; ++j) {
+    std::thread reader([&]() {
+        for (int j = 0; j < kItems; ++j) {
             std::vector<romm::QueueItem> snap;
             int sel = 0;
             {
@@ -34,21 +33,17 @@ TEST_CASE("concurrent access to Status guarded by mutex") {
                 snap = st.downloadQueue;
                 sel = st.selectedQueueIndex;
             }
-            if (!snap.empty()) {
-                REQUIRE(sel >= 0);
-                REQUIRE(sel < static_cast<int>(snap.size()));
+            if (!snap.empty() && (sel < 0 || sel >= static_cast<int>(snap.size()))) {
+                outOfRange.fetch_add(1);
             }
         }
-        stop.store(true);
     });
 
     writer.join();
     reader.join();
 
+    REQUIRE(outOfRange.load() == 0);
     std::lock_guard<std::mutex> lock(st.mutex);
-    REQUIRE(st.downloadQueue.size() <= 500);
-    if (!st.downloadQueue.empty()) {
-        REQUIRE(st.selectedQueueIndex >= 0);
-        REQUIRE(st.selectedQueueIndex < static_cast<int>(st.downloadQueue.size()));
-    }
+    REQUIRE(st.downloadQueue.size() == static_cast<size_t>(kItems));
+    REQUIRE(st.selectedQueueIndex == kItems - 1);
 }

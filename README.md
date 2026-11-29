@@ -1,112 +1,104 @@
-# Switch Homebrew Starter + RomM Switch Client
+# SwitchRomM
 
-Two things here:
-- `hello-switch/`: minimal libnx sample to check your devkitPro setup.
-- `romm-switch-client/`: SDL2/libnx RomM downloader (the one you want).
+A Nintendo Switch homebrew client for [RomM](https://github.com/rommapp/romm), the self-hosted ROM library manager. Browse your RomM library on the console, queue games, and download them to the SD card with resume, multi-disc bundles and FAT32-safe splitting.
 
-## Toolchain (Windows / devkitPro MSYS)
-1) Install devkitPro from https://devkitpro.org.  
-2) Open the "MSYS2 / MinGW 64-bit for devkitPro" shell.  
-3) Install/update packages:
-   ```sh
-   pacman -Syu
-   pacman -S devkitA64 switch-dev switch-tools switch-curl
-   ```
-4) Verify:
-   ```sh
-   echo $DEVKITPRO              # expect /opt/devkitpro
-   aarch64-none-elf-gcc --version
-   ls $DEVKITPRO/libnx/switch_rules
-   ```
-If `DEVKITPRO` is empty, `source /etc/profile.d/devkit-env.sh` or restart the devkitPro shell. macOS/Linux: use the devkitPro pacman bootstrap, then install the same packages.
+The app lives in `romm-switch-client/` (C++17, libnx, SDL2, libcurl). It is licensed under the [GNU GPL v3](LICENSE).
 
-## Build and run (hello-switch)
-```sh
-cd hello-switch
-make clean   # optional
-make         # build/hello-switch.nro
-make run     # sends via nxlink if hbmenu netloader (Y) is active
-```
-Manual deploy: copy `build/hello-switch.nro` to `sd:/switch/hello-switch/hello-switch.nro`.
+## Install on a Switch
 
-## Build and run (romm-switch-client)
-```sh
-cd romm-switch-client
-make clean && make        # produces romm-switch-client.nro
-make run                  # nxlink to a Switch in netloader mode
-```
+Download `SwitchRomM-vX.Y.Z.zip` from the [latest release](https://github.com/Shalasere/SwitchRomM/releases/latest) and extract it to the root of the SD card. It places the app at `switch/romm_switch_client/romm-switch-client.nro`. Launch it from hbmenu, ideally over a game while holding R for full memory, and pair it with RomM from the account screen (Minus). Later versions can be installed from the in-app updater (L).
 
-### Runtime config (.env)
-Put `.env` at `sdmc:/switch/romm_switch_client/.env` (sample):
+Settings and state live in `sdmc:/config/romm_switch_client/`; downloads default to `sdmc:/romm_cache/`. Releases up to 0.3.0 kept settings beside the `.nro`; they are moved to the new folder on first launch.
+
+### Configuration (optional)
+
+Pairing on the console is enough. To configure by hand instead, put `.env` (or `config.json`) in `sdmc:/config/romm_switch_client/`:
+
 ```
 SERVER_URL=https://YOUR_ROMM_HOST:PORT     # http:// and https:// are supported
-USERNAME=your_username
-PASSWORD=your_password
-DOWNLOAD_DIR=sdmc:/romm_cache               # base cache; platform/title_id subfolders are created
+API_TOKEN=                                  # or USERNAME= / PASSWORD=
+DOWNLOAD_DIR=sdmc:/romm_cache               # platform/title subfolders are created
 HTTP_TIMEOUT_SECONDS=30
-FAT32_SAFE=true
-LOG_LEVEL=info          # debug|info|warn|error
-SPEED_TEST_URL=         # optional; URL to fetch ~40MB (Range) to estimate throughput; leave blank to skip
+FAT32_SAFE=true                             # split files over 4 GiB into DBI-style parts
+LOG_LEVEL=info                              # debug|info|warn|error
+SPEED_TEST_URL=                             # optional; leave blank to skip
 ```
-`config.json` is also read and currently overrides `.env` on the same keys (load order is .env then config.json). JSON supports `schema_version` (current `1`), and legacy keys are migrated in-memory when possible.
 
-### Docs
-- `docs/config.md` - config keys, defaults, SD paths.
-- `docs/controls.md` - current controller mapping.
-- `docs/downloads.md` - download pipeline, resume/retry rules, badges.
-- `docs/logging.md` - logging behavior and levels.
+`config.json` overrides `.env` on the same keys. A device paired on the console overrides a manual `API_TOKEN` for the same server. All keys are in [docs/config.md](docs/config.md).
 
-### Controls (current mapping)
-- D-Pad: navigate lists
-- B (bottom): Back
-- A (right): Select / confirm
-- Y (left): Queue view / add to queue
-- X (top): Start downloads (from queue)
-- D-Pad Left/Right (ROMS view): cycle filter/sort
-- Minus (ROMS view): text search
-- R (PLATFORMS view): open diagnostics
-- R (DIAGNOSTICS view): refresh reachability probe
-- Plus/Start: Quit
-Mappings are fixed in `source/input.cpp` (positional codes); UI hints match.
+### Controls
 
-### Queue / status behavior
-- Badges per ROM: hollow (not queued), grey (queued), white (downloading), green (completed on disk), orange (resumable), red (failed).
-- Footer shows status text for the selected ROM.
-- Completed detection checks final output on disk under `<download_dir>/<platform>/<title_id>/...` (flat fallbacks supported).
-- No duplicate enqueue per session; failed/incomplete items can be retried, completed are blocked. Resumable items show as orange and can be retried manually; they are not auto-queued.
-- Temp manifests load into history as Resumable ("Resume available") and do not auto-queue; 404/tiny preflight triggers one metadata refresh, then fails fast.
+| Button | Action |
+|---|---|
+| D-Pad | Navigate lists; Left/Right cycle filter and sort in the ROM list |
+| A | Select; on a ROM's detail page, add it to the queue |
+| B | Back |
+| Y | Open the queue |
+| X | Start downloads (queue) |
+| Minus | Search (ROM list); account (platform list) |
+| R | Diagnostics (platform list); burn-in screen (downloading) |
+| L | Updater (platform list) |
+| Plus | Quit |
 
-### Current client features
-- SDL2 UI (1280x720): platforms -> ROMs -> detail, queue, downloading, diagnostics, error.
-- RomM API: lists platforms/ROMs, fetches per-ROM files[]; bundles respect relative paths; per-ROM folder naming `title_id`.
-- ROM list tooling: revision-keyed in-memory index for search/filter/sort without full per-frame scans.
-- Diagnostics screen: config summary, server reachability probe, SD free space, queue/history stats, last error, and exportable log summary.
-- Downloads: FAT32/DBI splits when enabled, Range resume with contiguity enforcement, temp isolation under `<download_dir>/temp/<platform>/<rom>/<file>/...`, archive bit set for multi-part.
-- Networking: HTTP and HTTPS via libcurl. Redirects are not followed (Location logged).
-- Logging: leveled (`LOG_LEVEL`); debug is noisy.
-- Font: HD44780 bitmap font from `romfs/HD44780_font.txt` with macron glyph.
+More in [docs/controls.md](docs/controls.md).
 
-## Repo layout
-- `hello-switch/` - minimal libnx sample.
-- `romm-switch-client/` - full client sources (SDL, downloader, config, logging, docs in `docs/`).
-- `.gitignore` - shared ignores.
+## Build
 
-## Tests (host)
-- Location: `tests/`
-- Build/run (host C++17 compiler + `make`, not devkitPro):
-  ```sh
-  cd tests
-  make                 # uses host g++/make; run from MSYS2 MinGW64 on Windows
-  ./romm_tests         # Catch2 runner; use -s or --list-tests for detail
-  ```
-Tests cover URL parsing for HTTP/HTTPS (including default ports) and strict chunked decoding (valid/malformed, extensions, missing CRLF). No Switch libs needed.
-- Windows (MSYS2/MinGW64): install host tools if missing:
-  ```
-  pacman -S gcc make
-  ```
-Use the **MSYS2 MinGW64** shell (not PowerShell/MSYS). Override compiler if needed: `CXX=/usr/bin/g++ make`.
+Install [devkitPro](https://devkitpro.org/wiki/Getting_Started), then the Switch toolchain and the libraries the app links:
+
+```sh
+pacman -Syu
+pacman -S devkitA64 switch-dev switch-tools switch-sdl2 switch-curl
+```
+
+`switch-sdl2` and `switch-curl` pull in mesa, mbedTLS and zlib. Then:
+
+```sh
+cd romm-switch-client
+make                  # produces romm-switch-client.nro
+make run              # sends it with nxlink to a Switch in hbmenu's netloader (Y)
+```
+
+If `DEVKITPRO` is empty, run `source /etc/profile.d/devkit-env.sh` or restart the devkitPro shell. On Windows use the "MSYS2 / MinGW 64-bit for devkitPro" shell.
+
+## Tests
+
+Host tests need a host C++17 compiler, `make`, Python 3, pkg-config and libcurl development files; no Switch libraries:
+
+```sh
+cd romm-switch-client/tests
+make && ./romm_tests          # Catch2 unit tests
+make integration              # downloads against a local fixture server
+make integration-pairing      # device pairing against a fixture server
+```
+
+CI runs these, a `clang-format` check (`tools/format.sh --check`, clang-format 23.1.5) and a pinned devkitPro build on every push.
+
+## Releasing
+
+Bump `APP_VERSION` in `romm-switch-client/Makefile`, commit, then push a matching tag (`git tag v0.3.1 && git push origin v0.3.1`). CI runs every check, then publishes the release with the SD-card zip and the bare `.nro` that the in-app updater downloads, with GitHub's SHA-256 for each.
+
+## Documentation
+
+- [docs/config.md](docs/config.md): config keys, defaults, SD paths.
+- [docs/controls.md](docs/controls.md): controller mapping.
+- [docs/downloads.md](docs/downloads.md): download pipeline, resume and retry rules, badges.
+- [docs/logging.md](docs/logging.md): logging behaviour and levels.
+- [docs/DESIGN.md](docs/DESIGN.md) and [docs/ACCOUNT-ARCHITECTURE.md](docs/ACCOUNT-ARCHITECTURE.md): design notes.
+- [docs/UPDATE-2026-11.md](docs/UPDATE-2026-11.md): the November 2026 update and its hardware validation.
 
 ## Troubleshooting
-- `switch_rules` missing or link errors: ensure `DEVKITPRO` is set and packages are current (`pacman -Syu devkitA64 switch-dev switch-tools`).
-- `make run` fails: install `switch-tools` (`nxlink`), ensure hbmenu netloader is active and the Switch is reachable on LAN.
-- Logging empty: check `LOG_LEVEL` in `.env` and that `sdmc:/switch/romm_switch_client/` exists and is writable.
+
+- `switch_rules` missing or link errors: make sure `DEVKITPRO` is set and the packages above are installed and current.
+- `make run` fails: install `switch-tools` (`nxlink`), open hbmenu's netloader (Y) and check the Switch is on the same network.
+- Nothing in the log: check `LOG_LEVEL` and that `sdmc:/config/romm_switch_client/` is writable. The log is `log.txt` there.
+- A file fails with HTTP 404: RomM could not find it on disk; rescan the library in RomM.
+
+## Credits
+
+- [libnx](https://github.com/switchbrew/libnx), [SDL2](https://www.libsdl.org/) and [libcurl](https://curl.se/) through devkitPro's portlibs.
+- [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT), `source/qrcodegen.c`.
+- [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain or MIT), `include/stb_image_full.h`.
+- [Catch2](https://github.com/catchorg/Catch2) (Boost Software License 1.0), host tests only, `tests/include/catch.hpp`.
+- HD44780 character-set bitmap font from [eleif.net](http://eleif.net/HD44780.html), `romfs/HD44780_font.txt`.
+- `include/mini/json.hpp`, a small JSON parser, came with the project's first commit and names no upstream source.

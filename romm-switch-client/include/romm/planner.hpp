@@ -12,7 +12,7 @@ struct DownloadFileSpec {
     std::string url;
     uint64_t sizeBytes{0};
     std::string relativePath; // optional subpath within bundle output
-    std::string category;      // e.g., game/dlc/update
+    std::string category;     // e.g., game/dlc/update
 };
 
 struct DownloadBundle {
@@ -24,7 +24,9 @@ struct DownloadBundle {
 
     uint64_t totalSize() const {
         uint64_t sum = 0;
-        for (const auto& f : files) sum += f.sizeBytes;
+        for (const auto& f : files) {
+            sum += f.sizeBytes;
+        }
         return sum;
     }
 };

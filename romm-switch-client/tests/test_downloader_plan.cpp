@@ -10,7 +10,8 @@ namespace {
 size_t streamBytes(const std::string& raw, int& statusCode, std::string& err) {
     romm::HttpResponse resp;
     size_t total = 0;
-    bool ok = romm::httpRequestStreamMock(raw, resp,
+    bool ok = romm::httpRequestStreamMock(
+        raw, resp,
         [&](const char* /*data*/, size_t len) {
             total += len;
             return true;
@@ -23,11 +24,10 @@ size_t streamBytes(const std::string& raw, int& statusCode, std::string& err) {
 } // namespace
 
 TEST_CASE("preflight-style header parsing: content-length and accept-ranges") {
-    const std::string raw =
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Length: 12345\r\n"
-        "Accept-Ranges: bytes\r\n"
-        "\r\n";
+    const std::string raw = "HTTP/1.1 200 OK\r\n"
+                            "Content-Length: 12345\r\n"
+                            "Accept-Ranges: bytes\r\n"
+                            "\r\n";
 
     int code = 0;
     std::string err;
@@ -39,10 +39,9 @@ TEST_CASE("preflight-style header parsing: content-length and accept-ranges") {
 }
 
 TEST_CASE("preflight fallback 206 with content-range") {
-    const std::string raw =
-        "HTTP/1.1 206 Partial Content\r\n"
-        "Content-Range: bytes 0-0/9999\r\n"
-        "\r\n";
+    const std::string raw = "HTTP/1.1 206 Partial Content\r\n"
+                            "Content-Range: bytes 0-0/9999\r\n"
+                            "\r\n";
 
     int code = 0;
     std::string err;
@@ -55,16 +54,16 @@ TEST_CASE("preflight fallback 206 with content-range") {
 
 TEST_CASE("httpRequestStreamMock short-read vs content-length") {
     // Body is shorter than declared Content-Length => should error.
-    const std::string raw =
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Length: 10\r\n"
-        "\r\n"
-        "short";
+    const std::string raw = "HTTP/1.1 200 OK\r\n"
+                            "Content-Length: 10\r\n"
+                            "\r\n"
+                            "short";
 
     romm::HttpResponse resp;
     size_t total = 0;
     std::string err;
-    bool ok = romm::httpRequestStreamMock(raw, resp,
+    bool ok = romm::httpRequestStreamMock(
+        raw, resp,
         [&](const char* /*data*/, size_t len) {
             total += len;
             return true;
@@ -77,16 +76,16 @@ TEST_CASE("httpRequestStreamMock short-read vs content-length") {
 }
 
 TEST_CASE("httpRequestStreamMock exact content-length passes") {
-    const std::string raw =
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Length: 5\r\n"
-        "\r\n"
-        "hello";
+    const std::string raw = "HTTP/1.1 200 OK\r\n"
+                            "Content-Length: 5\r\n"
+                            "\r\n"
+                            "hello";
 
     romm::HttpResponse resp;
     size_t total = 0;
     std::string err;
-    bool ok = romm::httpRequestStreamMock(raw, resp,
+    bool ok = romm::httpRequestStreamMock(
+        raw, resp,
         [&](const char* /*data*/, size_t len) {
             total += len;
             return true;
@@ -112,28 +111,4 @@ TEST_CASE("part planning sanity: number of parts vs size") {
     REQUIRE(partsFor(kPartSize + 1) == 2);
     REQUIRE(partsFor(kPartSize * 2) == 2);
     REQUIRE(partsFor(kPartSize * 2 + 1234) == 3);
-}
-
-TEST_CASE("parseLengthAndRangesForTest extracts length and ranges") {
-    std::string hdrs =
-        "Content-Length: 12345\r\n"
-        "Accept-Ranges: bytes\r\n";
-    bool ranges = false;
-    uint64_t len = 0;
-    REQUIRE(romm::parseLengthAndRangesForTest(hdrs, ranges, len));
-    REQUIRE(ranges);
-    REQUIRE(len == 12345);
-
-    hdrs = "Content-Range: bytes 0-0/999\r\n";
-    ranges = false; len = 0;
-    REQUIRE(romm::parseLengthAndRangesForTest(hdrs, ranges, len));
-    REQUIRE(len == 999);
-}
-
-TEST_CASE("parseLengthAndRangesForTest fails without length info") {
-    std::string hdrs = "Accept-Ranges: bytes\r\n";
-    bool ranges = false;
-    uint64_t len = 0;
-    REQUIRE_FALSE(romm::parseLengthAndRangesForTest(hdrs, ranges, len));
-    REQUIRE(len == 0);
 }

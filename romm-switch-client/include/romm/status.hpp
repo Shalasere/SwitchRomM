@@ -24,6 +24,7 @@ struct QueueItem {
     std::string error;
 
     QueueItem() = default;
+
     QueueItem(const Game& g, QueueState s, const std::string& errStr = std::string())
         : game(g), state(s), error(errStr) {}
 };
@@ -35,20 +36,28 @@ struct WorkerEvent {
 };
 
 struct Status {
-    // TODO(thread-safety): use this mutex (or an event queue) to guard shared state between UI and worker.
+    // Guards everything below that is not atomic. The UI thread and the download worker share
+    // this struct; the worker reports UI-facing changes through workerEvents.
     mutable std::mutex mutex;
 
-    bool validHost{false};
-    bool validCredentials{false};
-
     // Current UI/view state
-    enum class View { PLATFORMS, ROMS, DETAIL, QUEUE, ERROR, DOWNLOADING, DIAGNOSTICS, UPDATER } currentView{View::PLATFORMS};
+    enum class View {
+        PLATFORMS,
+        ROMS,
+        DETAIL,
+        QUEUE,
+        ERROR,
+        DOWNLOADING,
+        DIAGNOSTICS,
+        UPDATER,
+        ACCOUNT
+    } currentView{View::PLATFORMS};
 
     // Data loaded from API
     std::vector<Platform> platforms;
-    std::vector<Game> roms;      // active (filtered/sorted) list used by UI
-    std::vector<Game> romsAll;   // master list fetched from server for indexing
-    uint64_t romsRevision{0}; // bump when `roms` changes to let UI caches avoid O(N) per-frame rebuilds
+    std::vector<Game> roms;    // active (filtered/sorted) list used by UI
+    std::vector<Game> romsAll; // master list fetched from server for indexing
+    uint64_t romsRevision{0};  // bump when `roms` changes to let UI caches avoid O(N) per-frame rebuilds
     uint64_t romsAllRevision{0};
     std::string romSearchQuery;
     RomFilter romFilter{RomFilter::All};
@@ -65,16 +74,15 @@ struct Status {
     std::string currentPlatformId;
     std::string currentPlatformSlug;
     std::string currentPlatformName;
-    std::vector<View> navStack; // simple stack for PLATFORMS -> ROMS -> DETAIL navigation
-    View prevQueueView{View::ROMS}; // where to return when leaving queue
+    View prevQueueView{View::ROMS};            // where to return when leaving queue
     View prevDiagnosticsView{View::PLATFORMS}; // where to return when leaving diagnostics
-    View prevUpdaterView{View::PLATFORMS}; // where to return when leaving updater
+    View prevUpdaterView{View::PLATFORMS};     // where to return when leaving updater
 
     // Download queue and progress
     std::vector<QueueItem> downloadQueue;
     std::vector<QueueItem> downloadHistory; // completed/failed items for UI display
-    uint64_t downloadQueueRevision{0};   // bump when queue contents or states change
-    uint64_t downloadHistoryRevision{0}; // bump when history changes
+    uint64_t downloadQueueRevision{0};      // bump when queue contents or states change
+    uint64_t downloadHistoryRevision{0};    // bump when history changes
     std::atomic<size_t> currentDownloadIndex{0};
     std::atomic<size_t> currentDownloadFileCount{0};
     std::atomic<uint64_t> currentDownloadSize{0};
@@ -84,15 +92,14 @@ struct Status {
     std::string currentDownloadTitle;
     double lastSpeedMBps{0.0}; // last measured throughput in MB/s, updated by worker
     std::atomic<bool> downloadWorkerRunning{false};
+    // The worker lost the connection and is waiting for Wi-Fi before retrying.
+    std::atomic<bool> waitingForNetwork{false};
+    // Launched from the album or another applet, which leaves homebrew far less memory.
+    bool appletMode{false};
     std::atomic<bool> lastDownloadFailed{false};
     std::string lastDownloadError;
     bool downloadCompleted{false};
     bool burnInMode{false}; // burn-in prevention "black screen" overlay for DOWNLOADING
-
-    // Async flags (unused/legacy)
-    std::atomic<bool> platformsReady{false};
-    std::atomic<bool> romsReady{false};
-    std::atomic<bool> downloadInProgress{false};
 
     // Network/IO busy indicator for UI throbber.
     std::atomic<bool> netBusy{false};
@@ -105,14 +112,12 @@ struct Status {
 
     // Worker -> UI event channel for UI-facing status fields.
     std::vector<WorkerEvent> workerEvents;
-    uint64_t workerEventsRevision{0};
 
     // Diagnostics probe state.
     bool diagnosticsServerReachableKnown{false};
     bool diagnosticsServerReachable{false};
     bool diagnosticsProbeInFlight{false};
     uint64_t diagnosticsProbeGeneration{0};
-    uint32_t diagnosticsLastProbeMs{0};
     std::string diagnosticsLastProbeDetail;
 
     // Updater state (GitHub latest release check + staged .nro download)
@@ -122,16 +127,49 @@ struct Status {
     std::string updateLatestTag;
     std::string updateLatestName;
     std::string updateLatestPublishedAt;
-    std::string updateReleaseHtmlUrl;
     std::string updateAssetName;
     std::string updateAssetUrl;
     uint64_t updateAssetSizeBytes{0};
+    std::string updateAssetSha256;
     bool updateDownloadInFlight{false};
     bool updateDownloaded{false};
     std::string updateStagedPath;
     std::string updateStatus;
     std::string updateError;
 };
+
+// Labels shown in the ROM list header and written to the log.
+inline const char* romFilterLabel(RomFilter filter) {
+    switch (filter) {
+        case RomFilter::All:
+            return "All";
+        case RomFilter::Queued:
+            return "Queued";
+        case RomFilter::Resumable:
+            return "Resumable";
+        case RomFilter::Failed:
+            return "Failed";
+        case RomFilter::Completed:
+            return "Completed";
+        case RomFilter::NotQueued:
+            return "NotQueued";
+    }
+    return "All";
+}
+
+inline const char* romSortLabel(RomSort sort) {
+    switch (sort) {
+        case RomSort::TitleAsc:
+            return "Title A-Z";
+        case RomSort::TitleDesc:
+            return "Title Z-A";
+        case RomSort::SizeDesc:
+            return "Size High-Low";
+        case RomSort::SizeAsc:
+            return "Size Low-High";
+    }
+    return "Title A-Z";
+}
 
 // Helper to run a callable while holding the status mutex, returning its result.
 // Keeps locking policy consistent across UI and worker paths.
@@ -144,7 +182,6 @@ auto withStatusLock(Status& st, F&& fn) -> decltype(fn()) {
 inline void postWorkerEvent(Status& st, WorkerEvent ev) {
     std::lock_guard<std::mutex> lock(st.mutex);
     st.workerEvents.push_back(std::move(ev));
-    st.workerEventsRevision++;
 }
 
 } // namespace romm

@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "defaults": {
+    "mode": "single_best",
+    "ignore_ext": [
+      "txt", "nfo", "diz", "md", "rtf", "pdf",
+      "jpg", "jpeg", "png", "gif", "webp", "bmp",
+      "sfv", "sha1", "sha256", "md5",
+      "log", "bak", "tmp",
+      "torrent", "url", "lnk",
+      "db", "ini", "cfg", "yml", "yaml", "json", "xml"
+    ],
+    "avoid_name_tokens": [
+      "readme", "manual", "instructions", "insert",
+      "cover", "covers", "artwork", "screenshot", "screens",
+      "sample", "demo", "trailer",
+      "soundtrack", "ost",
+      "patch", "update", "dlc",
+      "bios", "firmware",
+      "checksum", "hash"
+    ]
+  },
+  "platforms": {
+    "switch": {
+      "mode": "single_best",
+      "prefer_ext": ["xci", "xcz", "nsp", "nsz"]
+    },
+
+    "psx": {
+      "mode": "bundle_best",
+      "prefer_ext": ["chd", "pbp", "cue", "ccd", "mds", "iso", "bin", "img"]
+    },
+    "ps2": {
+      "mode": "single_best",
+      "prefer_ext": ["chd", "iso", "cso", "gz"]
+    },
+    "psp": {
+      "mode": "single_best",
+      "prefer_ext": ["cso", "iso", "pbp"]
+    },
+    "ps3": {
+      "mode": "bundle_best",
+      "prefer_ext": ["iso", "pkg"]
+    },
+    "ps4": {
+      "mode": "bundle_best",
+      "prefer_ext": ["pkg"]
+    },
+    "psvita": {
+      "mode": "bundle_best",
+      "prefer_ext": ["vpk"]
+    },
+
+    "nes": {
+      "mode": "single_best",
+      "prefer_ext": ["nes", "fds", "unf", "unif"]
+    },
+    "snes": {
+      "mode": "single_best",
+      "prefer_ext": ["sfc", "smc", "fig", "swc"]
+    },
+    "n64": {
+      "mode": "single_best",
+      "prefer_ext": ["z64", "n64", "v64"]
+    },
+    "gb": {
+      "mode": "single_best",
+      "prefer_ext": ["gb"]
+    },
+    "gbc": {
+      "mode": "single_best",
+      "prefer_ext": ["gbc"]
+    },
+    "gba": {
+      "mode": "single_best",
+      "prefer_ext": ["gba"]
+    },
+    "nds": {
+      "mode": "single_best",
+      "prefer_ext": ["nds"]
+    },
+    "3ds": {
+      "mode": "single_best",
+      "prefer_ext": ["3ds", "cci", "cxi", "cia"]
+    },
+    "gc": {
+      "mode": "single_best",
+      "prefer_ext": ["rvz", "iso", "gcm", "ciso"]
+    },
+    "wii": {
+      "mode": "single_best",
+      "prefer_ext": ["rvz", "wbfs", "iso", "ciso"]
+    },
+    "wiiu": {
+      "mode": "bundle_best",
+      "prefer_ext": ["wud", "wux", "rpx"]
+    },
+
+    "xbox": {
+      "mode": "single_best",
+      "prefer_ext": ["iso", "xiso"]
+    },
+    "xbox360": {
+      "mode": "single_best",
+      "prefer_ext": ["iso"]
+    },
+
+    "genesis": {
+      "mode": "single_best",
+      "prefer_ext": ["md", "bin", "gen", "smd"]
+    },
+    "segacd": {
+      "mode": "bundle_best",
+      "prefer_ext": ["chd", "cue", "iso", "bin"]
+    },
+    "32x": {
+      "mode": "single_best",
+      "prefer_ext": ["32x", "bin", "md"]
+    },
+    "saturn": {
+      "mode": "bundle_best",
+      "prefer_ext": ["chd", "cue", "ccd", "mds", "iso", "bin"]
+    },
+    "dreamcast": {
+      "mode": "bundle_best",
+      "prefer_ext": ["chd", "gdi", "cdi"]
+    },
+    "gamegear": {
+      "mode": "single_best",
+      "prefer_ext": ["gg"]
+    },
+    "mastersystem": {
+      "mode": "single_best",
+      "prefer_ext": ["sms"]
+    },
+
+    "psx_japan": {
+      "mode": "bundle_best",
+      "prefer_ext": ["chd", "pbp", "cue", "iso", "bin"]
+    },
+
+    "arcade": {
+      "mode": "single_best",
+      "prefer_ext": ["zip", "7z"]
+    },
+    "mame": {
+      "mode": "single_best",
+      "prefer_ext": ["zip", "7z"]
+    },
+    "neogeo": {
+      "mode": "single_best",
+      "prefer_ext": ["zip", "7z"]
+    },
+
+    "c64": {
+      "mode": "bundle_best",
+      "prefer_ext": ["d64", "g64", "t64", "tap", "prg", "crt"]
+    },
+    "amiga": {
+      "mode": "bundle_best",
+      "prefer_ext": ["lha", "hdf", "adz", "dms", "ipf", "zip"]
+    },
+    "atarist": {
+      "mode": "bundle_best",
+      "prefer_ext": ["st", "msa", "ipf"]
+    },
+    "atari2600": {
+      "mode": "single_best",
+      "prefer_ext": ["a26", "bin"]
+    },
+    "atari5200": {
+      "mode": "single_best",
+      "prefer_ext": ["a52", "bin"]
+    },
+    "atari7800": {
+      "mode": "single_best",
+      "prefer_ext": ["a78", "bin"]
+    },
+    "lynx": {
+      "mode": "single_best",
+      "prefer_ext": ["lnx"]
+    },
+    "ngp": {
+      "mode": "single_best",
+      "prefer_ext": ["ngp"]
+    },
+    "ngpc": {
+      "mode": "single_best",
+      "prefer_ext": ["ngc", "ngpc"]
+    },
+    "wswan": {
+      "mode": "single_best",
+      "prefer_ext": ["ws"]
+    },
+    "wswanc": {
+      "mode": "single_best",
+      "prefer_ext": ["wsc"]
+    },
+
+    "pcengine": {
+      "mode": "single_best",
+      "prefer_ext": ["pce", "bin", "rom"]
+    },
+    "pcenginecd": {
+      "mode": "bundle_best",
+      "prefer_ext": ["chd", "cue", "iso", "bin"]
+    },
+
+    "scummvm": {
+      "mode": "all_files",
+      "prefer_ext": []
+    },
+
+    "dos": {
+      "mode": "bundle_best",
+      "prefer_ext": ["zip", "7z"]
+    },
+
+    "android": {
+      "mode": "single_best",
+      "prefer_ext": ["apk"]
+    },
+
+    "pc": {
+      "mode": "bundle_best",
+      "prefer_ext": ["zip", "7z", "rar"]
+    }
+  }
+}

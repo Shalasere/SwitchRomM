@@ -21,6 +21,7 @@ public:
     using WorkFn = std::function<Result(const Job&)>;
 
     LatestJobWorker() = default;
+
     ~LatestJobWorker() { stop(); }
 
     LatestJobWorker(const LatestJobWorker&) = delete;
@@ -48,7 +49,9 @@ public:
             pending_.reset();
         }
         cv_.notify_one();
-        if (worker_.joinable()) worker_.join();
+        if (worker_.joinable()) {
+            worker_.join();
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
             running_ = false;
@@ -61,7 +64,9 @@ public:
     void submit(const Job& job) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (stopRequested_) return;
+            if (stopRequested_) {
+                return;
+            }
             pending_ = job;
         }
         cv_.notify_one();
@@ -94,7 +99,9 @@ public:
 
     std::optional<Result> pollResult() {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!result_) return std::nullopt;
+        if (!result_) {
+            return std::nullopt;
+        }
         auto out = std::move(result_);
         result_.reset();
         return out;
@@ -110,16 +117,22 @@ private:
             {
                 std::unique_lock<std::mutex> lock(mutex_);
                 cv_.wait(lock, [&] { return stopRequested_ || pending_.has_value(); });
-                if (stopRequested_) break;
+                if (stopRequested_) {
+                    break;
+                }
 
                 coalesceMs = coalesceMs_;
                 if (coalesceMs > 0) {
                     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(coalesceMs);
                     cv_.wait_until(lock, deadline, [&] { return stopRequested_; });
-                    if (stopRequested_) break;
+                    if (stopRequested_) {
+                        break;
+                    }
                 }
 
-                if (!pending_) continue;
+                if (!pending_) {
+                    continue;
+                }
                 job = *pending_;
                 pending_.reset();
                 active_ = job;

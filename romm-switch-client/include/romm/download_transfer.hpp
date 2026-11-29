@@ -1,0 +1,48 @@
+#pragma once
+
+// The HTTP side of a download: a preflight that learns the file's size and whether the server
+// resumes with Range requests, and a streaming GET that writes into temp part files.
+
+#include "romm/config.hpp"
+#include "romm/status.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+
+namespace romm {
+
+struct PreflightInfo {
+    bool supportsRanges{false};
+    uint64_t contentLength{0};
+    // Identifies this version of the file (a strong ETag, else Last-Modified); empty if the
+    // server sends neither. Partial downloads are resumed only while it is unchanged.
+    std::string validator;
+    std::string error;
+};
+
+// HEAD first; if that fails or gives no size, a "Range: bytes=0-0" GET. Returns false (with
+// info.error set) when the size cannot be learned.
+bool preflight(const std::string& url, const std::string& authorization, int timeoutSec, std::atomic<bool>& stop,
+               PreflightInfo& info);
+
+struct StreamRequest {
+    std::string url;
+    std::string authorization;
+    bool useRange{false};    // resume from startOffset with a Range request
+    uint64_t startOffset{0}; // bytes already in the part files
+    uint64_t totalSize{0};
+    uint64_t partSize{0};
+    std::string tmpDir;
+};
+
+// Download the rest of the file into tmpDir's part files, updating the progress counters in
+// `status`. On failure `err` says why ("Stopped" when `stop` was set).
+bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg, std::atomic<bool>& stop,
+                    std::string& err);
+
+// "HTTP status <code>", plus a hint the user can act on for common codes.
+std::string httpErrorMessage(int code);
+bool isHttpStatusError(const std::string& err, int code);
+
+} // namespace romm

@@ -4,12 +4,25 @@ romm-switch-client/build/
 romm-switch-client/config.json
 romm-switch-client/.env
 romm-switch-client/targetlog.txt
-romm-switch-client/Makefile
 romm-switch-client/tests/romm_tests
 romm-switch-client/tests/romm_tests.exe
 romm-switch-client/logs/
 *.nro
 *.nacp
 *.elf
+*.nso
 *.map
 SwitchRomM.code-workspace
+
+# Keep the RomFS input directory available on a fresh checkout.
+!romm-switch-client/romfs/
+romm-switch-client/romfs/*
+!romm-switch-client/romfs/.gitkeep
+!romm-switch-client/romfs/HD44780_font.txt
+!romm-switch-client/romfs/platform_prefs.json
+romm-switch-client/tests/host_download
+romm-switch-client/tests/live_server
+**/auth.json
+**/auth.json.tmp
+romm-switch-client/tests/host_pairing
+**/auth.json.bak

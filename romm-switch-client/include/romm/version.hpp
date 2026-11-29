@@ -11,4 +11,3 @@ inline const char* appVersion() {
 }
 
 } // namespace romm
-

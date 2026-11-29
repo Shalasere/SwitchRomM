@@ -97,6 +97,11 @@ TEST_CASE("decodeChunkedBody bad CRLF after chunk") {
 TEST_CASE("base64Encode matches expected") {
     REQUIRE(romm::util::base64Encode("user:pass") == "dXNlcjpwYXNz");
     REQUIRE(romm::util::base64Encode("") == "");
+    // Padding cases and a long input (accumulator must not overflow).
+    REQUIRE(romm::util::base64Encode("a") == "YQ==");
+    REQUIRE(romm::util::base64Encode("ab") == "YWI=");
+    REQUIRE(romm::util::base64Encode("\xff\xfe\xfd") == "//79");
+    REQUIRE(romm::util::base64Encode(std::string(300, '\xff')) == std::string(400, '/'));
 }
 
 TEST_CASE("urlEncode handles safe and unsafe chars") {
@@ -108,16 +113,16 @@ TEST_CASE("urlEncode handles safe and unsafe chars") {
 TEST_CASE("httpRequestStreamMock streams without buffering") {
     // Simulate a response where headers and part of the body arrive together,
     // then additional body chunks follow.
-    std::string raw =
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Length: 15\r\n"
-        "\r\n"
-        "hello world 123";
+    std::string raw = "HTTP/1.1 200 OK\r\n"
+                      "Content-Length: 15\r\n"
+                      "\r\n"
+                      "hello world 123";
 
     romm::HttpResponse resp;
     size_t total = 0;
     std::string err;
-    bool ok = romm::httpRequestStreamMock(raw, resp,
+    bool ok = romm::httpRequestStreamMock(
+        raw, resp,
         [&](const char* /*data*/, size_t len) {
             total += len;
             return true;
@@ -144,7 +149,8 @@ TEST_CASE("parseGames builds cover URL from path_cover_small") {
     REQUIRE(ok);
     REQUIRE(err.empty());
     REQUIRE(games.size() == 1);
-    REQUIRE(games[0].coverUrl == "http://example.com/assets/romm/resources/roms/19/4076/cover/small.png?ts=2025-12-15%2009:33:40");
+    REQUIRE(games[0].coverUrl ==
+            "http://example.com/assets/romm/resources/roms/19/4076/cover/small.png?ts=2025-12-15%2009:33:40");
 }
 
 TEST_CASE("parseGames preserves absolute cover_url and encodes spaces") {

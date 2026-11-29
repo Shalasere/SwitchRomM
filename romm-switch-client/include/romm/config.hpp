@@ -1,5 +1,6 @@
 #pragma once
 
+#include "romm/paths.hpp"
 #include "romm/errors.hpp"
 #include <string>
 
@@ -8,9 +9,9 @@ namespace romm {
 struct Config {
     // Parsed config schema version (JSON); .env paths default to current behavior.
     int schemaVersion{1};
-    // Base RomM server URL (http only)
+    // Base RomM server URL (HTTP or HTTPS)
     std::string serverUrl;
-    // Optional token (currently unused)
+    // Optional bearer token (takes precedence over Basic credentials)
     std::string apiToken;
     // Optional Basic auth credentials
     std::string username;
@@ -22,14 +23,14 @@ struct Config {
     // HTTP timeout (seconds) for network calls
     int httpTimeoutSeconds{30};
     // FAT32-safe split flag
-    bool fat32Safe{false};
+    bool fat32Safe{true}; // split files over 4 GiB into DBI-style parts; FAT32 cannot hold them
     // Logging verbosity (debug, info, warn, error)
     std::string logLevel{"info"};
     // Optional URL to fetch ~10MB for a quick throughput estimate; blank to skip.
     std::string speedTestUrl;
     // Platform prefs source selection
-    std::string platformPrefsMode{"auto"};      // auto | sd | romfs
-    std::string platformPrefsPathSd{"sdmc:/switch/SwitchRomM/platform_prefs.json"};
+    std::string platformPrefsMode{"auto"}; // auto | sd | romfs
+    std::string platformPrefsPathSd{kPlatformPrefsPathSd};
     std::string platformPrefsPathRomfs{"romfs:/platform_prefs.json"};
 };
 
