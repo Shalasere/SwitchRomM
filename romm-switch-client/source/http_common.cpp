@@ -1,4 +1,10 @@
 #include "romm/http_common.hpp"
+
+#include "romm/api.hpp" // parseHttpUrl
+#include "romm/logger.hpp"
+
+#include <algorithm>
+#include <cctype>
 #include <mutex>
 
 #ifndef UNIT_TEST
@@ -92,6 +98,9 @@ struct CurlBufferedWriteState {
 
 struct CurlStreamWriteState {
     const HttpRequestOptions* options{nullptr};
+    const std::string* method{nullptr};
+    const std::string* url{nullptr};
+    bool upgradeRedirect{false}; // an http->https redirect to follow; its body is not passed on
     const std::function<bool(const char*, size_t)>* onData{nullptr};
     CurlHeaderState* headers{nullptr};
     ParsedHttpResponse* parsed{nullptr};
@@ -245,10 +254,16 @@ static size_t curlStreamWriteCallback(char* ptr, size_t size, size_t nmemb, void
             return 0;
         }
         state->headersParsed = true;
-        if (state->parsed->chunked) {
+        std::string target;
+        state->upgradeRedirect =
+            httpsUpgradeTarget(*state->method, *state->url, state->parsed->statusCode, state->parsed->location, target);
+        if (!state->upgradeRedirect && state->parsed->chunked) {
             state->chunkedRejected = true;
             return 0;
         }
+    }
+    if (state->upgradeRedirect) {
+        return n; // the redirect's own body; the request is repeated over https
     }
 
     if (state->options && state->options->maxBodyBytes > 0 && state->streamed + n > state->options->maxBodyBytes) {
@@ -337,9 +352,9 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
 
 } // namespace
 
-bool httpRequestBuffered(const std::string& method, const std::string& url,
-                         const std::vector<std::pair<std::string, std::string>>& headers,
-                         const HttpRequestOptions& options, HttpTransaction& out, std::string& err) {
+static bool performBuffered(const std::string& method, const std::string& url,
+                            const std::vector<std::pair<std::string, std::string>>& headers,
+                            const HttpRequestOptions& options, HttpTransaction& out, std::string& err) {
     out = HttpTransaction{};
     err.clear();
 #ifndef UNIT_TEST
@@ -408,10 +423,12 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
 #endif
 }
 
-bool httpRequestStreamed(const std::string& method, const std::string& url,
-                         const std::vector<std::pair<std::string, std::string>>& headers,
-                         const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
-                         const std::function<bool(const char*, size_t)>& onData, std::string& err) {
+static bool performStreamed(const std::string& method, const std::string& url,
+                            const std::vector<std::pair<std::string, std::string>>& headers,
+                            const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
+                            const std::function<bool(const char*, size_t)>& onData, std::string& err,
+                            bool& upgradeRedirect) {
+    upgradeRedirect = false;
     outHeaders = ParsedHttpResponse{};
     err.clear();
 #ifndef UNIT_TEST
@@ -439,10 +456,16 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
     writeState.onData = &onData;
     writeState.headers = &headerState;
     writeState.parsed = &outHeaders;
+    writeState.method = &method;
+    writeState.url = &url;
     curl_easy_setopt(easy.handle, CURLOPT_WRITEFUNCTION, curlStreamWriteCallback);
     curl_easy_setopt(easy.handle, CURLOPT_WRITEDATA, &writeState);
 
     CURLcode rc = curl_easy_perform(easy.handle);
+    if (writeState.upgradeRedirect) {
+        upgradeRedirect = true;
+        return true;
+    }
 
     if (!writeState.headersParsed) {
         if (!parseCurlResponseHeaders(headerState, outHeaders, err)) {
@@ -456,6 +479,11 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
             return false;
         }
         writeState.headersParsed = true;
+        std::string target;
+        if (httpsUpgradeTarget(method, url, outHeaders.statusCode, outHeaders.location, target)) {
+            upgradeRedirect = true; // a redirect without a body never reaches the write callback
+            return true;
+        }
     }
 
     if (rc != CURLE_OK) {
@@ -497,9 +525,77 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
     (void)headers;
     (void)options;
     (void)onData;
+    (void)upgradeRedirect;
     err = "httpRequestStreamed unavailable in UNIT_TEST";
     return false;
 #endif
+}
+
+bool httpsUpgradeTarget(const std::string& method, const std::string& url, int status, const std::string& location,
+                        std::string& target) {
+    const bool redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    const bool repeatable = method == "GET" || method == "HEAD" || status == 307 || status == 308;
+    if (!redirect || !repeatable || url.rfind("http://", 0) != 0 || location.rfind("https://", 0) != 0 ||
+        location.find_first_of(" \t\r\n\\@") != std::string::npos) {
+        return false;
+    }
+    std::string fromHost, fromPort, fromPath, toHost, toPort, toPath, err;
+    if (!parseHttpUrl(url, fromHost, fromPort, fromPath, err) || !parseHttpUrl(location, toHost, toPort, toPath, err)) {
+        return false;
+    }
+    auto lower = [](std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    };
+    if (lower(fromHost) != lower(toHost) || toPort != "443") {
+        return false;
+    }
+    target = location;
+    return true;
+}
+
+static void logHttpsUpgrade(const std::string& url, const std::string& target) {
+    logLine("Server redirected " + url + " to " + target +
+            "; following it over https. Set the server URL to https:// to skip this redirect.");
+}
+
+bool httpRequestBuffered(const std::string& method, const std::string& url,
+                         const std::vector<std::pair<std::string, std::string>>& headers,
+                         const HttpRequestOptions& options, HttpTransaction& out, std::string& err) {
+    if (!performBuffered(method, url, headers, options, out, err)) {
+        return false;
+    }
+    std::string target;
+    if (!httpsUpgradeTarget(method, url, out.parsed.statusCode, out.parsed.location, target)) {
+        return true;
+    }
+    logHttpsUpgrade(url, target);
+    return performBuffered(method, target, headers, options, out, err); // followed once, never again
+}
+
+bool httpRequestStreamed(const std::string& method, const std::string& url,
+                         const std::vector<std::pair<std::string, std::string>>& headers,
+                         const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
+                         const std::function<bool(const char*, size_t)>& onData, std::string& err) {
+    bool upgrade = false;
+    if (!performStreamed(method, url, headers, options, outHeaders, onData, err, upgrade)) {
+        return false;
+    }
+    if (!upgrade) {
+        return true;
+    }
+    const std::string target = outHeaders.location;
+    logHttpsUpgrade(url, target);
+    bool again = false;
+    if (!performStreamed(method, target, headers, options, outHeaders, onData, err, again)) {
+        return false;
+    }
+    if (again) { // a second redirect is not followed
+        err = "Too many redirects";
+        return false;
+    }
+    return true;
 }
 
 void httpShutdown() {

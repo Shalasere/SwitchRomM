@@ -160,3 +160,23 @@ TEST_CASE("parseHttpResponseHeaders keeps the ETag and Last-Modified validators"
     REQUIRE(out.etag == "\"6a2c8c2c-5ded1aa\"");
     REQUIRE(out.lastModified == "Fri, 12 Jun 2026 22:46:04 GMT");
 }
+
+TEST_CASE("A plain-http request is followed to https only on the same server") {
+    std::string target;
+    const std::string from = "http://games.example.com/api/platforms";
+    REQUIRE(romm::httpsUpgradeTarget("GET", from, 301, "https://games.example.com/api/platforms", target));
+    REQUIRE(target == "https://games.example.com/api/platforms");
+    REQUIRE(romm::httpsUpgradeTarget("HEAD", from, 308, "https://GAMES.example.com/x", target));
+    REQUIRE(romm::httpsUpgradeTarget("POST", from, 307, "https://games.example.com/api/platforms", target));
+
+    // Refused: another host, plain http, a non-default port, userinfo tricks, non-redirects, and a
+    // POST that a 301/302 would turn into a GET.
+    REQUIRE_FALSE(romm::httpsUpgradeTarget("GET", from, 301, "https://evil.example.com/api/platforms", target));
+    REQUIRE_FALSE(romm::httpsUpgradeTarget("GET", from, 301, "http://games.example.com/api/platforms", target));
+    REQUIRE_FALSE(romm::httpsUpgradeTarget("GET", from, 301, "https://games.example.com:8443/api", target));
+    REQUIRE_FALSE(romm::httpsUpgradeTarget("GET", from, 301, "https://games.example.com@evil.com/", target));
+    REQUIRE_FALSE(romm::httpsUpgradeTarget("GET", from, 200, "https://games.example.com/api", target));
+    REQUIRE_FALSE(romm::httpsUpgradeTarget("POST", from, 301, "https://games.example.com/api", target));
+    REQUIRE_FALSE(
+        romm::httpsUpgradeTarget("GET", "https://games.example.com/a", 301, "https://games.example.com/b", target));
+}

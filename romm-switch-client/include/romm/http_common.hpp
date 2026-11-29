@@ -58,6 +58,13 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
                          const std::function<bool(const char*, size_t)>& onData, std::string& err);
 
+// The redirect target if `status`/`location` is the server moving a plain-http request to https on
+// the same host and the default https port, and the request may be repeated there (GET/HEAD, or a
+// 307/308). Such a redirect is followed once, with credentials: they stay with the same server and
+// the connection becomes encrypted. Every other redirect is refused.
+bool httpsUpgradeTarget(const std::string& method, const std::string& url, int status, const std::string& location,
+                        std::string& target);
+
 // Best-effort shutdown for the HTTP stack (libcurl TLS/global state).
 // Intended to be called during app shutdown after all background HTTP workers have stopped.
 void httpShutdown();
