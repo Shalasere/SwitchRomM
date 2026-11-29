@@ -1,4 +1,5 @@
 #include "romm/ui/bitmap_font.hpp"
+#include "romm/paths.hpp"
 #include "romm/ui/views.hpp"
 
 #include <cctype>
@@ -99,7 +100,7 @@ void drawErrorView(const FrameContext& frame, ViewChrome& chrome) {
     }
 
     const int hintY = panel.y + panel.h - 78;
-    drawText(renderer, x, hintY, "Check log: sdmc:/switch/romm_switch_client/log.txt", kWhite);
+    drawText(renderer, x, hintY, std::string("Check log: ") + kLogPath, kWhite);
     drawText(renderer, x, hintY + 26, "Press B or Plus to exit.", kWhite);
 }
 

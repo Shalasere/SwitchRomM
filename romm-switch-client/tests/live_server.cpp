@@ -1,5 +1,5 @@
 // Opt-in, read-only live-server checks. Run in a private directory containing
-// sdmc:/switch/romm_switch_client/config.json; never put real credentials in git.
+// sdmc:/config/romm_switch_client/config.json; never put real credentials in git.
 #include "romm/api.hpp"
 #include "romm/auth.hpp"
 #include "romm/downloader.hpp"

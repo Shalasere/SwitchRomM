@@ -1,14 +1,10 @@
 #pragma once
 
+#include "romm/paths.hpp"
 #include "romm/errors.hpp"
 #include <string>
 
 namespace romm {
-
-// SD-card override for the bundled platform preferences, beside the app's other files. Releases up to
-// 0.3.0 read it from the legacy folder, which is still used when only that copy exists.
-constexpr const char* kPlatformPrefsPathSd = "sdmc:/switch/romm_switch_client/platform_prefs.json";
-constexpr const char* kLegacyPlatformPrefsPathSd = "sdmc:/switch/SwitchRomM/platform_prefs.json";
 
 struct Config {
     // Parsed config schema version (JSON); .env paths default to current behavior.

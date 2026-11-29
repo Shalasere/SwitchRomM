@@ -2,6 +2,7 @@
 #include "romm/download_storage.hpp"
 #include "romm/filesystem.hpp"
 #include "romm/manifest.hpp"
+#include "romm/paths.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -179,4 +180,35 @@ TEST_CASE("Output names keep their extension and stay distinct") {
     // Dot-only segments and separators are still dropped.
     REQUIRE(romm::sanitizeRelativePath("a/../b/./c:d.bin") == "a/b/cd.bin");
     REQUIRE(romm::sanitizeRelativePath("/.../x.bin") == "x.bin");
+}
+
+TEST_CASE("Settings from older releases move to the config folder without overwriting") {
+    TempDownloadDir dir;
+    const fs::path oldDir = dir.root / "switch" / "romm_switch_client";
+    const fs::path newDir = dir.root / "config" / "romm_switch_client";
+    const fs::path oldest = dir.root / "switch" / "SwitchRomM" / "platform_prefs.json";
+    touch(oldDir / ".env");
+    touch(oldDir / "auth.json");
+    touch(oldDir / "queue_state.json");
+    touch(oldDir / "app_update" / "romm-switch-client.nro.new");
+    touch(oldest);
+    touch(oldDir / "romm-switch-client.nro"); // the app itself stays where it is
+    fs::create_directories(newDir);
+    std::ofstream(newDir / "auth.json") << "newer";
+
+    REQUIRE(romm::migrateAppData(oldDir.string(), newDir.string(), oldest.string()) == 4);
+    REQUIRE(fs::exists(newDir / ".env"));
+    REQUIRE(fs::exists(newDir / "queue_state.json"));
+    REQUIRE(fs::exists(newDir / "app_update" / "romm-switch-client.nro.new"));
+    REQUIRE(fs::exists(newDir / "platform_prefs.json"));
+    REQUIRE(fs::exists(oldDir / "romm-switch-client.nro"));
+    // An existing file in the new folder wins; the old one is left alone.
+    std::ifstream kept(newDir / "auth.json");
+    std::string content;
+    kept >> content;
+    REQUIRE(content == "newer");
+    REQUIRE(fs::exists(oldDir / "auth.json"));
+
+    // Nothing left to move on the next launch.
+    REQUIRE(romm::migrateAppData(oldDir.string(), newDir.string(), oldest.string()) == 0);
 }

@@ -1,5 +1,6 @@
 #include "romm/self_update.hpp"
 
+#include "romm/paths.hpp"
 #include "romm/update.hpp"
 
 #include <algorithm>
@@ -95,7 +96,7 @@ bool fileLooksLikeNro(const std::string& path) {
 
 std::string computeUpdateDirFromDownloadDir(const std::string& downloadDir) {
     if (downloadDir.empty()) {
-        return "sdmc:/switch/romm_switch_client/app_update";
+        return kDefaultUpdateDir;
     }
     // Keep behavior simple and predictable, even for "sdmc:/..." scheme paths.
     if (!downloadDir.empty() && (downloadDir.back() == '/' || downloadDir.back() == '\\')) {

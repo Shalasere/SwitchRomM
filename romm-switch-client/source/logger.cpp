@@ -1,4 +1,5 @@
 #include "romm/logger.hpp"
+#include "romm/paths.hpp"
 #include "romm/filesystem.hpp"
 #include <cstdio>
 #include <fstream>
@@ -10,7 +11,6 @@
 
 namespace romm {
 
-static const char* kLogPath = "sdmc:/switch/romm_switch_client/log.txt";
 static constexpr size_t kMaxLogBytes = 512 * 1024; // simple cap to limit SD wear
 static bool gLogReady = false;
 static LogLevel gMinLevel = LogLevel::Info;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "romm/paths.hpp"
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
 #include "romm/job_manager.hpp"
@@ -15,7 +16,6 @@ namespace romm {
 struct App;
 
 // Written after a verified download; read at startup by applyPendingSelfUpdate.
-constexpr const char* kUpdatePendingPath = "sdmc:/switch/romm_switch_client/update_pending.txt";
 constexpr const char* kUpdateLatestReleaseUrl = "https://api.github.com/repos/Shalasere/SwitchRomM/releases/latest";
 constexpr const char* kUpdateAssetName = "romm-switch-client.nro";
 

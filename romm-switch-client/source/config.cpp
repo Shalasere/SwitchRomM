@@ -1,4 +1,5 @@
 #include "romm/config.hpp"
+#include "romm/paths.hpp"
 #include "romm/logger.hpp"
 #include "mini/json.hpp"
 #include <cerrno>
@@ -344,14 +345,14 @@ bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
         *outInfo = ErrorInfo{};
     }
     outError.clear();
-    const std::string envPath = "sdmc:/switch/romm_switch_client/.env";
-    const std::string jsonPath = "sdmc:/switch/romm_switch_client/config.json";
+    const std::string envPath = kEnvConfigPath;
+    const std::string jsonPath = kJsonConfigPath;
 
     bool envTried = parseEnv(envPath, outCfg);
     bool jsonTried = parseJson(jsonPath, outCfg, outError);
 
     if (!envTried && !jsonTried) {
-        setConfigError(outError, outInfo, "Missing config: place .env at sdmc:/switch/romm_switch_client/.env",
+        setConfigError(outError, outInfo, std::string("Missing config: place .env at ") + kEnvConfigPath,
                        ErrorCode::ConfigMissing, "Configuration file is missing.");
         return false;
     }

@@ -87,7 +87,7 @@ TEST_CASE("self_update: canonicalSelfNroPath enforces sdmc:/switch/.nro") {
 }
 
 TEST_CASE("self_update: computeUpdateDirFromDownloadDir") {
-    REQUIRE(romm::computeUpdateDirFromDownloadDir("") == "sdmc:/switch/romm_switch_client/app_update");
+    REQUIRE(romm::computeUpdateDirFromDownloadDir("") == "sdmc:/config/romm_switch_client/app_update");
     REQUIRE(romm::computeUpdateDirFromDownloadDir("sdmc:/romm_cache") == "sdmc:/romm_cache/app_update");
     REQUIRE(romm::computeUpdateDirFromDownloadDir("sdmc:/romm_cache/") == "sdmc:/romm_cache/app_update");
 }

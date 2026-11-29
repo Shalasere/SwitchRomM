@@ -11,8 +11,6 @@
 
 #include <SDL2/SDL.h>
 
-#include <filesystem>
-
 namespace romm {
 
 namespace {
@@ -45,17 +43,6 @@ void startSpeedTest(App& app) {
             logLine("Startup speed test failed: " + err);
         }
     });
-}
-
-// The configured SD prefs file, or the pre-0.3.1 location when only an older copy exists there.
-std::string platformPrefsSdPath(const Config& config) {
-    std::error_code ec;
-    if (config.platformPrefsPathSd == kPlatformPrefsPathSd && !std::filesystem::exists(kPlatformPrefsPathSd, ec) &&
-        std::filesystem::exists(kLegacyPlatformPrefsPathSd, ec)) {
-        logLine(std::string("Using platform prefs from the legacy folder: ") + kLegacyPlatformPrefsPathSd);
-        return kLegacyPlatformPrefsPathSd;
-    }
-    return config.platformPrefsPathSd;
 }
 
 void logConfigSummary(const Config& config) {
@@ -112,7 +99,7 @@ void loadLocalStorage(App& app) {
     }
     std::string prefsError;
     PlatformPrefs prefs;
-    if (loadPlatformPrefs(config.platformPrefsMode, platformPrefsSdPath(config), config.platformPrefsPathRomfs, prefs,
+    if (loadPlatformPrefs(config.platformPrefsMode, config.platformPrefsPathSd, config.platformPrefsPathRomfs, prefs,
                           prefsError)) {
         logLine("Platform prefs loaded (mode=" + config.platformPrefsMode + ")");
         std::lock_guard<std::mutex> lock(status.mutex);

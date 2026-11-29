@@ -1,4 +1,5 @@
 #include "romm/filesystem.hpp"
+#include "romm/paths.hpp"
 #include "romm/logger.hpp"
 #include "romm/util.hpp"
 #include <cstdio>
@@ -121,6 +122,42 @@ bool isGameCompletedOnDisk(const Game& g, const Config& cfg) {
         }
     }
     return false;
+}
+
+int migrateAppData(const std::string& fromDir, const std::string& toDir, const std::string& oldestPrefsPath) {
+    static const char* const kFiles[] = {".env",
+                                         "config.json",
+                                         "auth.json",
+                                         "auth.json.bak",
+                                         "queue_state.json",
+                                         "queue_state.json.tmp",
+                                         "update_pending.txt",
+                                         "platform_prefs.json",
+                                         "log.txt",
+                                         "log.txt.1"};
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<std::pair<fs::path, fs::path>> moves;
+    for (const char* name : kFiles) {
+        moves.emplace_back(fs::path(fromDir) / name, fs::path(toDir) / name);
+    }
+    moves.emplace_back(fs::path(fromDir) / "app_update", fs::path(toDir) / "app_update");
+    if (!oldestPrefsPath.empty()) {
+        moves.emplace_back(oldestPrefsPath, fs::path(toDir) / "platform_prefs.json");
+    }
+    int moved = 0;
+    for (const auto& [from, to] : moves) {
+        if (!fs::exists(from, ec) || fs::exists(to, ec)) {
+            continue; // nothing to move, or the new location already has its own copy
+        }
+        fs::create_directories(to.parent_path(), ec);
+        ec.clear();
+        fs::rename(from, to, ec);
+        if (!ec) {
+            ++moved;
+        }
+    }
+    return moved;
 }
 
 } // namespace romm

@@ -3,6 +3,7 @@
 #include "romm/app/updater_flow.hpp"
 #include "romm/http_common.hpp"
 #include "romm/logger.hpp"
+#include "romm/paths.hpp"
 #include "romm/self_update.hpp"
 #include "romm/version.hpp"
 #include "romm/ui/bitmap_font.hpp"
@@ -84,9 +85,14 @@ void startSystemServices() {
     fsdevMountSdmc();
     timeInitialize();
     psmInitialize();
+    // Before anything opens them: settings from releases up to 0.3.0 move from /switch/ to /config/.
+    const int migrated = migrateAppData();
     // The log lives on the SD card, so it starts once the card is mounted.
     initLogFile();
     logLine("Startup.");
+    if (migrated > 0) {
+        logLine("Moved " + std::to_string(migrated) + " settings file(s) to " + kAppDataDir);
+    }
 }
 
 void stopSystemServices() {
