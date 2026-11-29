@@ -13,8 +13,6 @@
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
-#include <sys/socket.h>
-#include <netdb.h>
 #include <unistd.h>
 #include <sys/statvfs.h>
 #include <dirent.h>
@@ -53,7 +51,6 @@ struct DownloadContext {
     std::atomic<bool> stopRequested{false};
     Status* status{nullptr};
     Config cfg;
-    std::atomic<int> activeSocketFd{-1};
 };
 
 DownloadContext gCtx; // global download context shared with worker
@@ -325,7 +322,6 @@ static bool preflight(const std::string& url, const std::string& authorization, 
         opts.timeoutSec = timeoutSec;
         opts.keepAlive = false;
         opts.decodeChunked = true;
-        opts.activeSocketFd = &gCtx.activeSocketFd;
         opts.cancelRequested = &gCtx.stopRequested;
 
         HttpTransaction tx;
@@ -554,7 +550,6 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
     opts.keepAlive = false;
     opts.decodeChunked = false;
     opts.cancelRequested = &gCtx.stopRequested;
-    opts.activeSocketFd = &gCtx.activeSocketFd;
 
     std::string streamErr;
     bool ok = httpRequestStreamed(
@@ -1563,10 +1558,6 @@ void startDownloadWorker(Status& status, const Config& cfg) {
 
 void stopDownloadWorker() {
     gCtx.stopRequested.store(true);
-    int activeFd = gCtx.activeSocketFd.load(std::memory_order_acquire);
-    if (activeFd >= 0) {
-        ::shutdown(activeFd, SHUT_RDWR);
-    }
     if (gCtx.worker.joinable()) {
         gCtx.worker.join();
     }

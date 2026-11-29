@@ -10,9 +10,6 @@
 
 namespace romm {
 
-// Send entire buffer, handling short writes and EINTR.
-bool sendAll(int fd, const char* data, size_t len);
-
 struct ParsedHttpResponse {
     int statusCode{0};
     std::string statusText;
@@ -30,7 +27,7 @@ struct ParsedHttpResponse {
     std::string location;
 };
 
-// Parse HTTP status line + headers (headerBlock excludes the trailing CRLFCRLF).
+// Parse HTTP status line + headers (headerBlock excludes the trailing CRLFCRLF). Lives in http_headers.cpp.
 // Returns false and sets err on malformed input.
 bool parseHttpResponseHeaders(const std::string& headerBlock, ParsedHttpResponse& out, std::string& err);
 
@@ -39,10 +36,9 @@ struct HttpRequestOptions {
     int timeoutSec{0};
     bool keepAlive{false};
     bool decodeChunked{true};
-    size_t maxBodyBytes{0};      // 0 = unlimited
-    bool followRedirects{false}; // off by default (avoid auth leaks / unexpected cross-host redirects)
-    std::atomic<bool>* cancelRequested{nullptr};
-    std::atomic<int>* activeSocketFd{nullptr};
+    size_t maxBodyBytes{0};                      // 0 = unlimited
+    bool followRedirects{false};                 // off by default (avoid auth leaks / unexpected cross-host redirects)
+    std::atomic<bool>* cancelRequested{nullptr}; // checked during the transfer; set it to abort
 };
 
 struct HttpTransaction {
