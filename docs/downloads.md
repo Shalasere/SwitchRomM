@@ -18,7 +18,7 @@
 - Failures show a red "Failed: ." line. Short reads trigger a retry; if Range isn't supported that retry restarts the current ROM.
 - Adding items while downloading recalculates overall bytes immediately; the overall % can dip when you enqueue mid-run (queue is not locked).
 - Queue view surfaces a retained "Recent failures" summary even when active queue items are empty.
-- Queue state is persisted to `sdmc:/switch/romm_switch_client/queue_state.json` so pending items survive restarts (deduped against completed-on-disk entries). Saves write `queue_state.json.tmp` and swap it in; if a swap is interrupted the `.tmp` is loaded.
+- Queue state is persisted to `sdmc:/config/romm_switch_client/queue_state.json` so pending items survive restarts (deduped against completed-on-disk entries). Saves write `queue_state.json.tmp` and swap it in; if a swap is interrupted the `.tmp` is loaded.
 - A ROM counts as completed only when its folder has output **and** `<download_dir>/temp/<platform>/<romId>/` is empty or absent. Multi-file downloads write `temp/.../in_progress` when they start and clear it after the last file, so a partly downloaded multi-disc game shows as Resumable, not Completed.
 - Retrying a multi-file ROM skips files already finished (regular files or FAT32 split folders whose `00`, `01`, ... parts add up to the expected size). An older copy with the same name in the ROM's folder is replaced, not renamed.
 - If temp data no longer matches the server file (size, part layout, IDs, or its ETag/Last-Modified, which the manifest records), it is discarded before downloading. If every byte is already in temp, the file is finalized without another request.

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 CF="${CLANG_FORMAT:-clang-format}"
 MODE="-i"
 [ "${1:-}" = "--check" ] && MODE="--dry-run --Werror"
-find hello-switch/source romm-switch-client/source romm-switch-client/include romm-switch-client/tests \
+find romm-switch-client/source romm-switch-client/include romm-switch-client/tests \
     -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) \
     ! -name 'stb_image*.h' ! -name 'qrcodegen.*' ! -name 'catch.hpp' -print0 |
     xargs -0 "$CF" $MODE

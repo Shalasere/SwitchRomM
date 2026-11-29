@@ -1,7 +1,7 @@
 #pragma once
-// Extremely small JSON helper for key/value configs (strings + ints).
-// This is not a full JSON implementation; it accepts simple objects with
-// string keys and string/int/bool values. Good enough for config.json shape.
+// Small JSON reader used for config files and RomM/GitHub API responses (part of SwitchRomM,
+// GPL-3.0). It is lenient rather than validating: numbers are read as 64-bit integers, and
+// nesting deeper than kMaxDepth is rejected.
 
 #include <string>
 #include <unordered_map>

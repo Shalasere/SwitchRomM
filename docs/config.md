@@ -1,6 +1,6 @@
 # Config
 
- Put `.env` at `sdmc:/switch/romm_switch_client/.env`. `config.json` in the same directory is also read; current load order is `.env` then `config.json`, so JSON overrides `.env` on the same key. JSON supports schema migration (`schema_version`), and missing `schema_version` is treated as legacy schema and migrated to current keys.
+ Put `.env` at `sdmc:/config/romm_switch_client/.env`. `config.json` in the same directory is also read; current load order is `.env` then `config.json`, so JSON overrides `.env` on the same key. JSON supports schema migration (`schema_version`), and missing `schema_version` is treated as legacy schema and migrated to current keys.
 
 ## Keys (with defaults)
 - `SERVER_URL` (required): Base RomM URL. **Supports `http://` and `https://`.** Example: `https://192.168.1.10:8080`.
@@ -21,8 +21,8 @@
 ## Files created by the client
 - Downloads: `<DOWNLOAD_DIR>/<Title or fsName>_<id>.<ext>` (single file, ID-suffixed for collisions) or `<DOWNLOAD_DIR>/<Title or fsName>_<id>.<ext>/00 01 ...` (multi-part DBI layout).
 - Temps: `<DOWNLOAD_DIR>/temp/<safe-12>.tmp/*.part` and `manifest.json` (safe to delete after failures/stops).
-- Log: `sdmc:/switch/romm_switch_client/log.txt`.
-- Queue snapshot: `sdmc:/switch/romm_switch_client/queue_state.json` (pending/running queue items restored on restart; completed items are skipped).
+- Log: `sdmc:/config/romm_switch_client/log.txt`.
+- Queue snapshot: `sdmc:/config/romm_switch_client/queue_state.json` (pending/running queue items restored on restart; completed items are skipped).
 
 ## Pairing and saved accounts (0.3.0)
 
@@ -32,7 +32,7 @@ Minus opens Account from Platforms, Diagnostics or Error when no download worker
 
 Y is the alternate `/api/client-tokens/exchange` flow. Create a **dedicated SwitchRomM token** in RomM and generate its pairing code. Exchanging a code rotates that token's secret; avoid reusing a token shared by other clients.
 
-The account is stored separately at `sdmc:/switch/romm_switch_client/auth.json`, with a random stable installation identifier, exact normalized server URL, access token, device ID and optional expiry. This is one active account, not a multi-profile manager. A saved token only applies to its recorded server. Editing the server in the app persists that server selection and clears the local login; explicit app server selection takes precedence over the `.env`/JSON server URL. Otherwise the configured server remains authoritative. Changing servers is blocked while the download queue contains pending work.
+The account is stored separately at `sdmc:/config/romm_switch_client/auth.json`, with a random stable installation identifier, exact normalized server URL, access token, device ID and optional expiry. This is one active account, not a multi-profile manager. A saved token only applies to its recorded server. Editing the server in the app persists that server selection and clears the local login; explicit app server selection takes precedence over the `.env`/JSON server URL. Otherwise the configured server remains authoritative. Changing servers is blocked while the download queue contains pending work.
 
 Saved pairing credentials override a manual `API_TOKEN` for the same server. A stored signed-out flag suppresses both manual tokens and legacy username/password so restart cannot silently sign back in. The account file contains a usable token; it is written with private host permissions where supported, but SD/FAT32 has no equivalent access-control guarantee. Do not share it.
 
