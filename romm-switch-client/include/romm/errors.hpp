@@ -154,7 +154,11 @@ inline ErrorInfo classifyError(const std::string& detail, ErrorCategory hint = E
         out.retryable = retryable;
     };
 
-    if (l.find("missing config") != std::string::npos) {
+    // Checked first: the message names the missing file, which could contain any other keyword.
+    if (l.find("missing on the server") != std::string::npos) {
+        set(ErrorCategory::Data, ErrorCode::InvalidData, "Files are missing on the server; rescan the library in RomM.",
+            false);
+    } else if (l.find("missing config") != std::string::npos) {
         set(ErrorCategory::Config, ErrorCode::ConfigMissing, "Configuration file is missing.", false);
     } else if (l.find("invalid config json") != std::string::npos ||
                l.find("failed to parse env") != std::string::npos) {

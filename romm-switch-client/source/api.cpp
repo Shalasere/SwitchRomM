@@ -1077,6 +1077,28 @@ static bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g
         return s;
     };
 
+    // RomM 5.4 gives each file's library path (full_path, or file_path + file_name) and the ROM's
+    // own full_path. When the ROM is a folder, a file's path inside it is that prefix stripped;
+    // a single-file ROM's full_path is the file itself, so the file name is used as-is.
+    std::string romDir;
+    if (auto rp = obj.find("full_path"); rp != obj.end() && rp->second.type == mini::Value::Type::String) {
+        romDir = stripLeadingSlash(rp->second.str);
+        while (!romDir.empty() && romDir.back() == '/') {
+            romDir.pop_back();
+        }
+    }
+    auto pathInRom = [&](const std::string& libraryPath, const std::string& name) {
+        const std::string full = stripLeadingSlash(libraryPath);
+        if (!romDir.empty() && full.size() > romDir.size() + 1 && full.compare(0, romDir.size(), romDir) == 0 &&
+            full[romDir.size()] == '/') {
+            return stripLeadingSlash(full.substr(romDir.size() + 1));
+        }
+        return name;
+    };
+
+    size_t missingGameFiles = 0;
+    std::string firstMissingName;
+
     for (auto& f : itf->second.array) {
         if (f.type != mini::Value::Type::Object) {
             continue;
@@ -1117,12 +1139,34 @@ static bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g
 
         std::string fpath;
         if (auto p = fo.find("path"); p != fo.end() && p->second.type == mini::Value::Type::String) {
-            fpath = stripLeadingSlash(p->second.str);
+            fpath = stripLeadingSlash(p->second.str); // fixture servers and older RomM releases
+        } else if (auto fp = fo.find("full_path"); fp != fo.end() && fp->second.type == mini::Value::Type::String) {
+            fpath = pathInRom(fp->second.str, fname);
+        } else if (auto dir = fo.find("file_path");
+                   dir != fo.end() && dir->second.type == mini::Value::Type::String && !fname.empty()) {
+            fpath = pathInRom(dir->second.str + "/" + fname, fname);
         }
 
         std::string category;
         if (auto c = fo.find("category"); c != fo.end() && c->second.type == mini::Value::Type::String) {
             category = c->second.str;
+        }
+
+        // RomM keeps a file's record after it disappears from its library and flags it; requesting it
+        // would only earn a 404, so leave it out and report it if it is part of the game itself.
+        if (auto m = fo.find("missing_from_fs");
+            m != fo.end() && m->second.type == mini::Value::Type::Bool && m->second.boolean) {
+            logInfo("Skipping file missing on the server: " + (fpath.empty() ? fname : fpath), "API");
+            std::string catLower = category;
+            for (auto& c : catLower) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            if (catLower.empty() || catLower == "game") {
+                if (missingGameFiles++ == 0) {
+                    firstMissingName = fname.empty() ? fpath : fname;
+                }
+            }
+            continue;
         }
 
         std::string downloadUrlField;
@@ -1175,6 +1219,18 @@ static bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g
         }
 
         logDebug("files[] entry: name=" + fname + " id=" + fid + " size=" + std::to_string(fsize), "API");
+    }
+
+    if (missingGameFiles > 0) {
+        // Downloading the rest would leave an incomplete game that looks finished on disk.
+        std::string msg = "\"" + firstMissingName + "\"";
+        if (missingGameFiles > 1) {
+            msg += " and " + std::to_string(missingGameFiles - 1) + " more file" + (missingGameFiles > 2 ? "s" : "");
+        }
+        msg +=
+            std::string(missingGameFiles > 1 ? " are" : " is") + " missing on the server; rescan the library in RomM";
+        setApiError(outError, outInfo, msg, ErrorCategory::Data);
+        return false;
     }
 
     if (g.files.empty()) {

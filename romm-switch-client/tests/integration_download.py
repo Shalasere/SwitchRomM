@@ -37,15 +37,34 @@ def run_case(binary, mode):
                 self.send_error(401)
                 return
             if self.path == "/api/roms/13":
+                # RomM 5.4 shape: no "path"; the ROM folder's full_path plus each file's
+                # file_path (its folder) and full_path. large.bin sits in a subfolder.
+                rom_dir = "roms/test/Fixture"
                 files = [
                     {"id": 9, "file_name": "small file.bin", "file_size_bytes": len(SMALL)},
                     {"id": 10, "file_name": "large.bin", "file_size_bytes": len(LARGE)},
                 ]
+                for f, folder in zip(files, (rom_dir, rom_dir + "/data")):
+                    full_path = f"{folder}/{f['file_name']}"
+                    if mode == "legacy":
+                        # Older RomM releases sent the path inside the ROM folder as "path".
+                        f["path"] = full_path[len(rom_dir) + 1:]
+                        continue
+                    f.update({"file_path": folder, "full_path": full_path, "is_top_level": folder == rom_dir,
+                              "category": "game", "missing_from_fs": False})
+                if mode == "missing":
+                    files.append({"id": 11, "file_name": "gone.bin", "file_size_bytes": 10, "file_path": rom_dir,
+                                  "full_path": f"{rom_dir}/gone.bin", "is_top_level": True, "category": "game",
+                                  "missing_from_fs": True})
                 if mode == "external":
                     for f in files:
                         from urllib.parse import quote
                         f["download_url"] = f"http://localhost:{server.server_port}/api/roms/{f['id']}/files/content/{quote(f['file_name'])}"
-                body = json.dumps({"files": files}).encode()
+                rom = {"id": 13, "fs_path": "roms/test", "fs_name": "Fixture", "has_multiple_files": True,
+                       "has_simple_single_file": False, "has_nested_single_file": False, "files": files}
+                if mode != "legacy":
+                    rom["full_path"] = rom_dir
+                body = json.dumps(rom).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -104,7 +123,8 @@ def run_case(binary, mode):
                 folder = pathlib.Path(tmp) / "test" / "Fixture_13"
                 folder.mkdir(parents=True)
                 (folder / "small file.bin").write_bytes(SMALL)
-                (folder / "large.bin").write_bytes(LARGE)
+                (folder / "data").mkdir()
+                (folder / "data" / "large.bin").write_bytes(LARGE)
             if mode in ("tempcomplete", "stalemanifest"):
                 # Temp layout written by the downloader: temp/<platform>/<romId>/<fileId>/<title>_<romId>.tmp
                 part_dir = pathlib.Path(tmp) / "temp" / "test" / "13" / "10" / "Fixture_13.tmp"
@@ -126,10 +146,19 @@ def run_case(binary, mode):
                 str(binary), f"http://127.0.0.1:{server.server_port}", tmp,
                 "failure" if mode in expected else ("basic" if mode == "basic" else "success"), expected.get(mode, ""),
             ], capture_output=True, text=True, timeout=30, cwd=tmp)
+            if mode == "missing":
+                # A file RomM flags missing_from_fs is never requested; the ROM is refused up front.
+                assert result.returncode == 3, (mode, result.returncode, result.stdout, result.stderr)
+                assert "missing on the server; rescan the library in RomM" in result.stderr, result.stderr
+                assert all(path == "/api/roms/13" for _, path, _ in requests), requests
+                print(f"PASS {mode}")
+                return
             assert result.returncode == 0, (mode, result.returncode, result.stdout, result.stderr)
             if mode not in expected:
                 outputs = [p for p in pathlib.Path(tmp).rglob("*") if p.is_file() and p.suffix == ".bin"]
                 assert len(outputs) == 2, (mode, outputs)
+                assert sorted(p.relative_to(tmp).as_posix() for p in outputs) == [
+                    "test/Fixture_13/data/large.bin", "test/Fixture_13/small file.bin"], (mode, outputs)
                 assert sorted(p.read_bytes() for p in outputs) == sorted([SMALL, LARGE]), mode
                 # Correct metadata for a tiny file must not cause redundant refresh.
                 assert sum(path == "/api/roms/13" for _, path, _ in requests) == (2 if mode == "refresh" else 1), requests
@@ -155,6 +184,6 @@ def run_case(binary, mode):
 
 if __name__ == "__main__":
     binary = pathlib.Path(sys.argv[1]).resolve()
-    for mode in ("bundle", "basic", "external", "existing", "head405", "disconnect", "refresh",
-                 "tempcomplete", "stalemanifest", "401", "403", "404"):
+    for mode in ("bundle", "legacy", "basic", "external", "existing", "head405", "disconnect", "refresh",
+                 "tempcomplete", "stalemanifest", "missing", "401", "403", "404"):
         run_case(binary, mode)
