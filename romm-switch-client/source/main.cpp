@@ -58,6 +58,7 @@ extern "C" void stbi_image_free(void* retval_from_stbi_load);
 #include "romm/speed_test.hpp"
 #include "romm/text.hpp"
 #include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/render.hpp"
 
 using romm::Config;
 using romm::decodeUtf8;
@@ -69,120 +70,11 @@ using romm::Status;
 using romm::ui::drawText;
 using romm::ui::loadHd44780Font;
 
-static Status::View gLastLoggedView = Status::View::ERROR;
-static int gRomsDebugFrames = 0;
-static int gFrameCounter = 0;
-static int gViewTraceFrames = 0; // log render view for a few frames after navigation
-static SDL_Texture* gCoverTexture = nullptr;
-static std::string gCoverTextureUrl;
-static romm::CoverLoader gCoverLoader;
-static std::string gLastCoverRequested;
-
-static bool fetchCoverData(const std::string& url, const Config& cfg, std::vector<unsigned char>& outData,
-                           std::string& err) {
-    std::string body;
-    if (!romm::fetchBinary(cfg, url, body, err)) {
-        return false;
-    }
-    outData.assign(body.begin(), body.end());
-    return true;
-}
-
-static void processCoverResult(SDL_Renderer* renderer) {
-    auto res = gCoverLoader.poll();
-    if (!res) {
-        return;
-    }
-    if (!renderer) {
-        return;
-    }
-    if (res->ok && !res->pixels.empty()) {
-        SDL_Texture* tex =
-            SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, res->w, res->h);
-        if (tex && SDL_UpdateTexture(tex, nullptr, res->pixels.data(), res->w * 4) == 0) {
-            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-            if (gCoverTexture) {
-                SDL_DestroyTexture(gCoverTexture);
-            }
-            gCoverTexture = tex;
-            gCoverTextureUrl = res->url;
-            romm::logLine("Loaded cover for " + res->title + " (" + std::to_string(res->w) + "x" +
-                          std::to_string(res->h) + ")");
-            return;
-        }
-        if (tex) {
-            SDL_DestroyTexture(tex);
-        }
-        romm::logLine("Cover texture upload failed for " + res->title);
-    } else {
-        romm::logLine("Cover fetch failed for " + res->title + ": " + res->error);
-    }
-}
-
-static const char* viewName(Status::View v) {
-    switch (v) {
-        case Status::View::PLATFORMS:
-            return "PLATFORMS";
-        case Status::View::ROMS:
-            return "ROMS";
-        case Status::View::DETAIL:
-            return "DETAIL";
-        case Status::View::QUEUE:
-            return "QUEUE";
-        case Status::View::DOWNLOADING:
-            return "DOWNLOADING";
-        case Status::View::ERROR:
-            return "ERROR";
-        case Status::View::DIAGNOSTICS:
-            return "DIAGNOSTICS";
-        case Status::View::UPDATER:
-            return "UPDATER";
-        case Status::View::ACCOUNT:
-            return "ACCOUNT";
-        default:
-            return "UNKNOWN";
-    }
-}
-
 struct ScrollHold {
     int dir{0}; // -1 up, 1 down
     Uint32 nextMs{0};
     int repeats{0};
 };
-
-static const char* romFilterLabel(romm::RomFilter f) {
-    switch (f) {
-        case romm::RomFilter::All:
-            return "All";
-        case romm::RomFilter::Queued:
-            return "Queued";
-        case romm::RomFilter::Resumable:
-            return "Resumable";
-        case romm::RomFilter::Failed:
-            return "Failed";
-        case romm::RomFilter::Completed:
-            return "Completed";
-        case romm::RomFilter::NotQueued:
-            return "NotQueued";
-        default:
-            return "All";
-    }
-}
-
-static const char* romSortLabel(romm::RomSort s) {
-    switch (s) {
-        case romm::RomSort::TitleAsc:
-            return "Title A-Z";
-        case romm::RomSort::TitleDesc:
-            return "Title Z-A";
-        case romm::RomSort::SizeDesc:
-            return "Size High-Low";
-        case romm::RomSort::SizeAsc:
-            return "Size Low-High";
-        default:
-            return "Title A-Z";
-    }
-}
 
 static bool promptAccountText(const char* title, const char* guide, std::string& value) {
     SwkbdConfig keyboard;
@@ -222,1396 +114,6 @@ static bool promptSearchQuery(std::string& query) {
     return true;
 }
 
-// Render the current view (header/footer + body) based on shared Status state.
-// Views: PLATFORMS, ROMS, DETAIL, QUEUE, DOWNLOADING, ERROR, DIAGNOSTICS.
-static void renderStatus(SDL_Renderer* renderer, const Status& status, const Config& config,
-                         const romm::AccountSnapshot& account) {
-    if (!renderer) {
-        return;
-    }
-
-    struct Snapshot {
-        Status::View view{Status::View::PLATFORMS};
-        std::vector<romm::Platform> platforms;
-        std::vector<romm::Game> romsVisible;
-        size_t romsStart{0};
-        size_t romsCount{0};
-        uint64_t romsRevision{0};
-        std::vector<romm::QueueItem> queueVisible;
-        size_t queueStart{0};
-        size_t queueCount{0};
-        uint64_t queueTotalBytes{0};
-        uint64_t downloadQueueRevision{0};
-        uint64_t downloadHistoryRevision{0};
-        uint64_t historyCount{0};
-        int selectedPlatformIndex{0};
-        int selectedRomIndex{0};
-        int selectedQueueIndex{0};
-        std::string currentPlatformId;
-        std::string currentPlatformSlug;
-        std::string currentPlatformName;
-        std::string romSearchQuery;
-        romm::RomFilter romFilter{romm::RomFilter::All};
-        romm::RomSort romSort{romm::RomSort::TitleAsc};
-        Status::View prevQueueView{Status::View::PLATFORMS};
-        Status::View prevDiagnosticsView{Status::View::PLATFORMS};
-        bool downloadCompleted{false};
-        bool downloadWorkerRunning{false};
-        bool lastDownloadFailed{false};
-        std::string lastDownloadError;
-        std::string currentDownloadTitle;
-        int currentDownloadIndex{0};
-        int currentDownloadFileCount{0};
-        uint64_t totalDownloadBytes{0};
-        uint64_t totalDownloadedBytes{0};
-        uint64_t currentDownloadSize{0};
-        uint64_t currentDownloadedBytes{0};
-        uint64_t failedHistoryCount{0};
-        std::vector<romm::QueueItem> recentFailed;
-        bool netBusy{false};
-        uint32_t netBusySinceMs{0};
-        std::string netBusyWhat;
-        std::string lastError;
-        romm::ErrorInfo lastErrorInfo{};
-        double lastSpeedMBps{0.0};
-        bool queueReorderActive{false};
-        bool burnInMode{false};
-        bool diagnosticsServerReachableKnown{false};
-        bool diagnosticsServerReachable{false};
-        bool diagnosticsProbeInFlight{false};
-        uint32_t diagnosticsLastProbeMs{0};
-        std::string diagnosticsLastProbeDetail;
-        bool updateCheckInFlight{false};
-        bool updateChecked{false};
-        bool updateAvailable{false};
-        std::string updateLatestTag;
-        std::string updateLatestName;
-        std::string updateLatestPublishedAt;
-        std::string updateReleaseHtmlUrl;
-        std::string updateAssetName;
-        uint64_t updateAssetSizeBytes{0};
-        bool updateDownloadInFlight{false};
-        bool updateDownloaded{false};
-        std::string updateStagedPath;
-        std::string updateStatus;
-        std::string updateError;
-    } snap;
-
-    static std::unordered_map<std::string, romm::QueueState> sQueueStateById;
-    static uint64_t sQueueRev = 0;
-    static uint64_t sHistRev = 0;
-    std::vector<romm::QueueItem> rebuildQueueCopy;
-    std::vector<romm::QueueItem> rebuildHistCopy;
-    uint64_t rebuildQueueRev = 0;
-    uint64_t rebuildHistRev = 0;
-    bool needRebuildQueueState = false;
-
-    {
-        std::lock_guard<std::mutex> guard(status.mutex);
-        snap.view = status.currentView;
-        snap.platforms = status.platforms; // platforms are typically small; copy is OK
-        snap.romsRevision = status.romsRevision;
-        snap.romsCount = status.roms.size();
-        snap.queueCount = status.downloadQueue.size();
-        snap.downloadQueueRevision = status.downloadQueueRevision;
-        snap.downloadHistoryRevision = status.downloadHistoryRevision;
-        snap.historyCount = status.downloadHistory.size();
-        snap.selectedPlatformIndex = status.selectedPlatformIndex;
-        snap.selectedRomIndex = status.selectedRomIndex;
-        snap.selectedQueueIndex = status.selectedQueueIndex;
-        snap.currentPlatformId = status.currentPlatformId;
-        snap.currentPlatformSlug = status.currentPlatformSlug;
-        snap.currentPlatformName = status.currentPlatformName;
-        snap.romSearchQuery = status.romSearchQuery;
-        snap.romFilter = status.romFilter;
-        snap.romSort = status.romSort;
-        snap.prevQueueView = status.prevQueueView;
-        snap.prevDiagnosticsView = status.prevDiagnosticsView;
-        snap.downloadCompleted = status.downloadCompleted;
-        snap.downloadWorkerRunning = status.downloadWorkerRunning.load();
-        snap.lastDownloadFailed = status.lastDownloadFailed.load();
-        snap.lastDownloadError = status.lastDownloadError;
-        snap.currentDownloadTitle = status.currentDownloadTitle;
-        snap.currentDownloadIndex = status.currentDownloadIndex.load();
-        snap.currentDownloadFileCount = static_cast<int>(status.currentDownloadFileCount.load());
-        snap.totalDownloadBytes = status.totalDownloadBytes.load();
-        snap.totalDownloadedBytes = status.totalDownloadedBytes.load();
-        snap.currentDownloadSize = status.currentDownloadSize.load();
-        snap.currentDownloadedBytes = status.currentDownloadedBytes.load();
-        snap.netBusy = status.netBusy.load();
-        snap.netBusySinceMs = status.netBusySinceMs.load();
-        snap.netBusyWhat = status.netBusyWhat;
-        snap.lastError = status.lastError;
-        snap.lastErrorInfo = status.lastErrorInfo;
-        snap.lastSpeedMBps = status.lastSpeedMBps;
-        snap.queueReorderActive = status.queueReorderActive;
-        snap.burnInMode = status.burnInMode;
-        snap.diagnosticsServerReachableKnown = status.diagnosticsServerReachableKnown;
-        snap.diagnosticsServerReachable = status.diagnosticsServerReachable;
-        snap.diagnosticsProbeInFlight = status.diagnosticsProbeInFlight;
-        snap.diagnosticsLastProbeMs = status.diagnosticsLastProbeMs;
-        snap.diagnosticsLastProbeDetail = status.diagnosticsLastProbeDetail;
-        snap.updateCheckInFlight = status.updateCheckInFlight;
-        snap.updateChecked = status.updateChecked;
-        snap.updateAvailable = status.updateAvailable;
-        snap.updateLatestTag = status.updateLatestTag;
-        snap.updateLatestName = status.updateLatestName;
-        snap.updateLatestPublishedAt = status.updateLatestPublishedAt;
-        snap.updateReleaseHtmlUrl = status.updateReleaseHtmlUrl;
-        snap.updateAssetName = status.updateAssetName;
-        snap.updateAssetSizeBytes = status.updateAssetSizeBytes;
-        snap.updateDownloadInFlight = status.updateDownloadInFlight;
-        snap.updateDownloaded = status.updateDownloaded;
-        snap.updateStagedPath = status.updateStagedPath;
-        snap.updateStatus = status.updateStatus;
-        snap.updateError = status.updateError;
-
-        // Copy only the visible slice for large lists to avoid per-frame O(N) copies.
-        if (snap.view == Status::View::ROMS) {
-            const size_t visible = status.roms.size() < 18 ? status.roms.size() : 18;
-            size_t start = 0;
-            int sel = status.selectedRomIndex;
-            if (sel < 0) {
-                sel = 0;
-            }
-            if (!status.roms.empty() && sel >= (int)status.roms.size()) {
-                sel = (int)status.roms.size() - 1;
-            }
-            if (!status.roms.empty()) {
-                if (sel >= (int)(start + visible)) {
-                    start = (size_t)sel - visible + 1;
-                }
-                if (sel < (int)start) {
-                    start = (size_t)sel;
-                }
-                if (start + visible > status.roms.size()) {
-                    start = status.roms.size() - visible;
-                }
-            }
-            snap.romsStart = start;
-            snap.romsVisible.clear();
-            snap.romsVisible.reserve(visible);
-            for (size_t i = 0; i < visible; ++i) {
-                snap.romsVisible.push_back(status.roms[start + i]);
-            }
-        } else if (snap.view == Status::View::DETAIL) {
-            int sel = status.selectedRomIndex;
-            if (sel < 0) {
-                sel = 0;
-            }
-            if (!status.roms.empty() && sel >= (int)status.roms.size()) {
-                sel = (int)status.roms.size() - 1;
-            }
-            if (sel >= 0 && sel < (int)status.roms.size()) {
-                snap.romsStart = (size_t)sel;
-                snap.romsVisible.clear();
-                snap.romsVisible.push_back(status.roms[(size_t)sel]);
-            }
-        }
-
-        if (snap.view == Status::View::QUEUE || snap.view == Status::View::DOWNLOADING) {
-            const size_t visible = status.downloadQueue.size() < 18 ? status.downloadQueue.size() : 18;
-            size_t start = 0;
-            int sel = status.selectedQueueIndex;
-            if (sel < 0) {
-                sel = 0;
-            }
-            if (!status.downloadQueue.empty() && sel >= (int)status.downloadQueue.size()) {
-                sel = (int)status.downloadQueue.size() - 1;
-            }
-            if (!status.downloadQueue.empty()) {
-                if (sel >= (int)(start + visible)) {
-                    start = (size_t)sel - visible + 1;
-                }
-                if (sel < (int)start) {
-                    start = (size_t)sel;
-                }
-                if (start + visible > status.downloadQueue.size()) {
-                    start = status.downloadQueue.size() - visible;
-                }
-            }
-            snap.queueStart = start;
-            snap.queueVisible.clear();
-            snap.queueVisible.reserve(visible);
-            snap.queueTotalBytes = 0;
-            for (size_t i = 0; i < visible; ++i) {
-                snap.queueVisible.push_back(status.downloadQueue[start + i]);
-            }
-            // Total size is small enough to compute under lock; avoids copying the full queue.
-            for (const auto& q : status.downloadQueue) {
-                const uint64_t bundleBytes = q.bundle.totalSize();
-                snap.queueTotalBytes += bundleBytes > 0 ? bundleBytes : q.game.sizeBytes;
-            }
-        }
-
-        // Rebuild queue state lookup only when queue/history actually change.
-        if (snap.downloadQueueRevision != sQueueRev || snap.downloadHistoryRevision != sHistRev) {
-            rebuildQueueCopy = status.downloadQueue;
-            rebuildHistCopy = status.downloadHistory;
-            rebuildQueueRev = snap.downloadQueueRevision;
-            rebuildHistRev = snap.downloadHistoryRevision;
-            needRebuildQueueState = true;
-        }
-
-        constexpr size_t kRecentFailedMax = 3;
-        snap.recentFailed.clear();
-        for (auto it = status.downloadHistory.rbegin(); it != status.downloadHistory.rend(); ++it) {
-            if (it->state != romm::QueueState::Failed && it->state != romm::QueueState::Cancelled) {
-                continue;
-            }
-            snap.failedHistoryCount++;
-            if (snap.recentFailed.size() < kRecentFailedMax) {
-                snap.recentFailed.push_back(*it);
-            }
-        }
-        std::reverse(snap.recentFailed.begin(), snap.recentFailed.end());
-    }
-    if (needRebuildQueueState) {
-        std::unordered_map<std::string, romm::QueueState> tmp;
-        tmp.reserve(rebuildQueueCopy.size() + rebuildHistCopy.size());
-        for (const auto& qi : rebuildHistCopy) {
-            if (qi.state == romm::QueueState::Failed || qi.state == romm::QueueState::Completed ||
-                qi.state == romm::QueueState::Resumable || qi.state == romm::QueueState::Cancelled ||
-                qi.state == romm::QueueState::Finalizing) {
-                tmp[qi.game.id] = qi.state;
-            }
-        }
-        for (const auto& qi : rebuildQueueCopy) {
-            tmp[qi.game.id] = qi.state; // live queue overrides history
-        }
-        sQueueStateById.swap(tmp);
-        sQueueRev = rebuildQueueRev;
-        sHistRev = rebuildHistRev;
-    }
-
-    // Completion checks are filesystem-expensive; cache per-ROM results on demand for visible rows only.
-    struct CompletedEntry {
-        bool completed{false};
-        std::chrono::steady_clock::time_point at{};
-    };
-
-    static std::unordered_map<std::string, CompletedEntry> completedCache;
-    static uint64_t completedCacheRevision = 0;
-    if (completedCacheRevision != snap.romsRevision) {
-        completedCache.clear();
-        completedCacheRevision = snap.romsRevision;
-    }
-    auto nowSteady = std::chrono::steady_clock::now();
-    auto completionKey = [](const romm::Game& g) -> std::string {
-        return !g.id.empty() ? g.id : g.fsName;
-    };
-    auto isCompletedOnDiskCached = [&](const romm::Game& g) -> bool {
-        std::string key = completionKey(g);
-        if (key.empty()) {
-            return false;
-        }
-        auto it = completedCache.find(key);
-        if (it != completedCache.end()) {
-            if (nowSteady - it->second.at < std::chrono::seconds(5)) {
-                return it->second.completed;
-            }
-        }
-        bool found = isGameCompletedOnDisk(g, config);
-        completedCache[key] = CompletedEntry{found, nowSteady};
-        return found;
-    };
-
-    if (gViewTraceFrames > 0) {
-        romm::logDebug("Render trace view=" + std::string(viewName(snap.view)) +
-                           " selP=" + std::to_string(snap.selectedPlatformIndex) + " selR=" +
-                           std::to_string(snap.selectedRomIndex) + " selQ=" + std::to_string(snap.selectedQueueIndex),
-                       "UI");
-        gViewTraceFrames--;
-    }
-    if (snap.view != gLastLoggedView) {
-        switch (snap.view) {
-            case Status::View::PLATFORMS:
-                romm::logLine("View: PLATFORMS");
-                break;
-            case Status::View::ROMS:
-                romm::logLine("View: ROMS");
-                gRomsDebugFrames = 3;
-                break;
-            case Status::View::DETAIL:
-                romm::logLine("View: DETAIL");
-                gRomsDebugFrames = 2;
-                break;
-            case Status::View::QUEUE:
-                romm::logLine("View: QUEUE");
-                gRomsDebugFrames = 2;
-                break;
-            case Status::View::DOWNLOADING:
-                romm::logLine("View: DOWNLOADING");
-                break;
-            case Status::View::ERROR:
-                romm::logLine("View: ERROR");
-                break;
-            case Status::View::DIAGNOSTICS:
-                romm::logLine("View: DIAGNOSTICS");
-                break;
-            case Status::View::UPDATER:
-                romm::logLine("View: UPDATER");
-                break;
-            case Status::View::ACCOUNT:
-                romm::logLine("View: ACCOUNT");
-                break;
-            default:
-                break;
-        }
-        gLastLoggedView = snap.view;
-    }
-
-    SDL_Color headerBar{40, 80, 140, 255};
-    SDL_Color footerBar{12, 12, 18, 255};
-
-    switch (snap.view) {
-        case Status::View::PLATFORMS:
-            SDL_SetRenderDrawColor(renderer, 6, 46, 112, 255);
-            headerBar = {38, 108, 200, 255};
-            break;
-        case Status::View::ROMS:
-            SDL_SetRenderDrawColor(renderer, 0, 70, 96, 255);
-            headerBar = {20, 142, 186, 255};
-            break;
-        case Status::View::DETAIL:
-            SDL_SetRenderDrawColor(renderer, 12, 26, 72, 255);
-            headerBar = {54, 110, 210, 255};
-            break;
-        case Status::View::QUEUE:
-            SDL_SetRenderDrawColor(renderer, 52, 26, 88, 255);
-            headerBar = {120, 72, 180, 255};
-            break;
-        case Status::View::DOWNLOADING:
-            if (snap.burnInMode) {
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-                headerBar = {0, 0, 0, 255};
-                footerBar = {0, 0, 0, 255};
-            } else {
-                SDL_SetRenderDrawColor(renderer, 90, 60, 0, 255);
-                headerBar = {140, 100, 20, 255};
-            }
-            break;
-        case Status::View::ERROR:
-            SDL_SetRenderDrawColor(renderer, 90, 0, 0, 255);
-            headerBar = {150, 20, 20, 255};
-            break;
-        case Status::View::ACCOUNT:
-        case Status::View::DIAGNOSTICS:
-            SDL_SetRenderDrawColor(renderer, 30, 70, 40, 255);
-            headerBar = {40, 120, 70, 255};
-            break;
-        case Status::View::UPDATER:
-            SDL_SetRenderDrawColor(renderer, 16, 20, 70, 255);
-            headerBar = {50, 70, 170, 255};
-            break;
-    }
-    SDL_RenderClear(renderer);
-
-    auto drawHeaderBar = [&](const std::string& left, const std::string& right, bool showThrobber) {
-        SDL_Rect bar{0, 0, 1280, 52};
-        SDL_SetRenderDrawColor(renderer, headerBar.r, headerBar.g, headerBar.b, 255);
-        SDL_RenderFillRect(renderer, &bar);
-        SDL_Color fg{255, 255, 255, 255};
-        // Left-aligned header text.
-        drawText(renderer, 32, 14, left, fg, 2);
-        // Right-aligned system info.
-        if (!right.empty()) {
-            int charW = 6 * 2; // glyph width (5) + spacing, scaled by 2
-            int textW = static_cast<int>(right.size()) * charW;
-            int x = 1280 - 72 - textW; // leave extra padding on the right to avoid clipping battery/time
-            if (x < 32) {
-                x = 32;
-            }
-            drawText(renderer, x, 14, right, fg, 2);
-
-            if (showThrobber) {
-                static const char* frames[] = {"|", "/", "-", "\\"};
-                Uint32 t = SDL_GetTicks();
-                const char* frame = frames[(t / 150) % 4];
-                std::string thr = std::string("[") + frame + "]";
-                int thrW = static_cast<int>(thr.size()) * charW;
-                int tx = x - 24 - thrW; // place in dead space between left title and right sys info
-                // Keep a minimum gap from left-side header to avoid overlap.
-                int leftW = static_cast<int>(left.size()) * charW;
-                int minX = 32 + leftW + 24;
-                if (tx < minX) {
-                    tx = minX;
-                }
-                drawText(renderer, tx, 14, thr, fg, 2);
-            }
-        }
-    };
-
-    auto drawFooterBar = [&](const std::string& left) {
-        SDL_Rect bar{0, 720 - 48, 1280, 48};
-        SDL_SetRenderDrawColor(renderer, footerBar.r, footerBar.g, footerBar.b, 255);
-        SDL_RenderFillRect(renderer, &bar);
-        SDL_Color hint{200, 220, 255, 255};
-        drawText(renderer, 32, 720 - 36, left, hint, 2);
-    };
-
-    // Cache system time/battery once per second to avoid overcalling services.
-    static time_t lastTimeSec = 0;
-    static std::string sysInfo;
-    time_t nowSec = time(nullptr);
-    if (nowSec != lastTimeSec) {
-        lastTimeSec = nowSec;
-        char buf[16]{};
-        struct tm tm{};
-        localtime_r(&nowSec, &tm);
-        std::snprintf(buf, sizeof(buf), "%02d:%02d", tm.tm_hour, tm.tm_min);
-        u32 batt = 0;
-        if (R_SUCCEEDED(psmGetBatteryChargePercentage(&batt))) {
-            std::ostringstream oss;
-            oss << buf << "  " << batt << "%";
-            sysInfo = oss.str();
-        } else {
-            sysInfo = buf;
-        }
-    }
-
-    uint64_t totalBytes = snap.totalDownloadBytes;
-    uint64_t totalDoneRaw = snap.totalDownloadedBytes;
-    uint64_t curBytes = snap.currentDownloadSize;
-    uint64_t curDone = snap.currentDownloadedBytes;
-    uint64_t totalDone = (curDone > totalDoneRaw) ? curDone : totalDoneRaw;
-    const bool downloadsDone = snap.downloadCompleted || (totalBytes > 0 && totalDone >= totalBytes &&
-                                                          snap.queueCount == 0 && !snap.downloadWorkerRunning);
-
-    // If we have a speed reading, prepend it to the right-hand status.
-    std::vector<std::string> rightParts;
-    if (snap.lastSpeedMBps > 0.05) {
-        std::ostringstream oss;
-        oss << "SPD:" << std::fixed << std::setprecision(1) << snap.lastSpeedMBps << " MB/s";
-        rightParts.push_back(oss.str());
-    } else if (snap.lastSpeedMBps < 0.0) {
-        rightParts.push_back(snap.lastSpeedMBps == -2.0 ? "SPD:err" : "SPD:...");
-    }
-    rightParts.push_back(sysInfo);
-    std::string rightInfo;
-    for (size_t i = 0; i < rightParts.size(); ++i) {
-        if (i) {
-            rightInfo += "  ";
-        }
-        rightInfo += rightParts[i];
-    }
-
-    if (snap.view == Status::View::DOWNLOADING && snap.burnInMode) {
-        // Burn-in prevention mode: full black screen with a bouncing "DVD logo"-style block.
-        Uint32 nowMs = SDL_GetTicks();
-        static bool init = false;
-        static float x = 120.0f, y = 120.0f;
-        static float vx = 210.0f, vy = 165.0f;
-        static Uint32 lastMs = 0;
-        if (!init) {
-            init = true;
-            lastMs = nowMs;
-        }
-        float dt = (nowMs > lastMs) ? (float)(nowMs - lastMs) / 1000.0f : 0.0f;
-        lastMs = nowMs;
-        if (dt > 0.25f) {
-            dt = 0.25f; // avoid huge jumps on hitches
-        }
-
-        uint64_t totalBytes = snap.totalDownloadBytes;
-        uint64_t totalDoneRaw = snap.totalDownloadedBytes;
-        uint64_t curDone = snap.currentDownloadedBytes;
-        uint64_t totalDone = (curDone > totalDoneRaw) ? curDone : totalDoneRaw;
-        int pctInt = 0;
-        if (totalBytes > 0) {
-            float pctTotal = (float)totalDone / (float)std::max<uint64_t>(totalBytes, 1);
-            pctTotal = std::clamp(pctTotal, 0.0f, 1.0f);
-            pctInt = (int)(pctTotal * 100.0f);
-        }
-        const bool workerRunning = snap.downloadWorkerRunning;
-        const bool queueEmpty = (snap.queueCount == 0);
-        const bool finished =
-            (!workerRunning && queueEmpty) && (snap.downloadCompleted || (totalBytes > 0 && totalDone >= totalBytes));
-        const bool empty = (!workerRunning && queueEmpty) && (!snap.downloadCompleted) && (totalBytes == 0);
-
-        std::string titleLine;
-        std::string label;
-        SDL_Color fill{18, 18, 18, 255};
-        SDL_Color outline{245, 245, 245, 255};
-        SDL_Color text{245, 245, 245, 255};
-
-        if (finished) {
-            titleLine = "All Items Finished!";
-            label.clear();
-            fill = {18, 56, 22, 255};
-            outline = {90, 245, 120, 255};
-        } else if (empty) {
-            titleLine = "Queue Empty";
-            label.clear();
-            fill = {64, 14, 14, 255};
-            outline = {255, 110, 110, 255};
-        } else {
-            if (!snap.currentDownloadTitle.empty()) {
-                titleLine = foldUtf8ToAscii(snap.currentDownloadTitle, true);
-            } else {
-                titleLine = workerRunning ? "Downloading" : "Preparing...";
-            }
-            label = (totalBytes > 0) ? ("Progress " + std::to_string(pctInt) + "%") : "Connecting...";
-        }
-
-        // Size the block to match drawText()'s spacing/inset so we never clip glyphs.
-        const int scale = 3;
-        const int spacing = scale;
-        const int inset = scale * 4;
-        const int advance = 5 * scale + 2 * spacing; // drawText(): +spacing, draw 5 cols, +(5*scale+spacing)
-        const int charH = 7 * scale;
-        auto clampToScreen = [&](std::string s) -> std::string {
-            // Keep the bouncing block fully on-screen by limiting the rendered glyph count.
-            const int padL = 10;
-            const int padR = 14;
-            const int maxW = 1280 - 40; // leave a small outer margin
-            const int maxTextW = std::max(0, maxW - (padL + padR));
-            int maxGlyphs = (maxTextW - inset) / advance;
-            if (maxGlyphs < 0) {
-                maxGlyphs = 0;
-            }
-            if ((int)s.size() <= maxGlyphs) {
-                return s;
-            }
-            if (maxGlyphs <= 3) {
-                return std::string((size_t)std::max(0, maxGlyphs), '.');
-            }
-            return s.substr(0, (size_t)(maxGlyphs - 3)) + "...";
-        };
-        titleLine = clampToScreen(titleLine);
-        if (!label.empty()) {
-            label = clampToScreen(label);
-        }
-
-        const int textWTitle = inset + (int)titleLine.size() * advance;
-        const int textWLabel = label.empty() ? 0 : (inset + (int)label.size() * advance);
-        const int textW = std::max(textWTitle, textWLabel);
-        const int padL = 10;
-        const int padR = 14;
-        const int padY = 10;
-        const int gapY = scale * 3;
-        int w = padL + textW + padR;
-        int h = label.empty() ? (charH + padY * 2) : ((charH * 2) + gapY + padY * 2);
-        if (w < 120) {
-            w = 120;
-        }
-        if (h < 44) {
-            h = 44;
-        }
-
-        x += vx * dt;
-        y += vy * dt;
-        if (x < 0) {
-            x = 0;
-            vx = std::fabs(vx);
-        }
-        if (y < 0) {
-            y = 0;
-            vy = std::fabs(vy);
-        }
-        if (x + w > 1280) {
-            x = (float)(1280 - w);
-            vx = -std::fabs(vx);
-        }
-        if (y + h > 720) {
-            y = (float)(720 - h);
-            vy = -std::fabs(vy);
-        }
-
-        SDL_Rect box{(int)x, (int)y, w, h};
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-        SDL_RenderClear(renderer);
-        SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, fill.a);
-        SDL_RenderFillRect(renderer, &box);
-        SDL_SetRenderDrawColor(renderer, outline.r, outline.g, outline.b, outline.a);
-        SDL_RenderDrawRect(renderer, &box);
-        drawText(renderer, box.x + padL, box.y + padY, titleLine, text, scale);
-        if (!label.empty()) {
-            const int labelX = box.x + (w - textWLabel) / 2;
-            drawText(renderer, labelX, box.y + padY + charH + gapY, label, text, scale);
-        }
-        SDL_RenderPresent(renderer);
-        return;
-    }
-
-    if (snap.view == Status::View::DOWNLOADING && totalBytes > 0) {
-        float pctTotal = static_cast<float>(totalDone) / static_cast<float>(std::max<uint64_t>(totalBytes, 1));
-        float pctCurrent = (curBytes > 0) ? static_cast<float>(curDone) / static_cast<float>(curBytes) : 0.0f;
-        pctTotal = std::clamp(pctTotal, 0.0f, 1.0f);
-        pctCurrent = std::clamp(pctCurrent, 0.0f, 1.0f);
-
-        SDL_Color fg{255, 255, 255, 255};
-        SDL_Rect outline{(1280 - 640) / 2, 720 / 2 - 20, 640, 40};
-
-        if (downloadsDone) {
-            drawText(renderer, outline.x, outline.y - 28, "Downloads complete", fg, 2);
-            drawText(renderer, outline.x, outline.y + 50, "All files finalized. Press B to return.", fg, 2);
-        } else {
-            int barWidth = static_cast<int>(pctTotal * 600);
-            SDL_Rect bar{(1280 - 640) / 2, 720 / 2 - 20, barWidth, 40};
-            SDL_SetRenderDrawColor(renderer, 180, 220, 80, 255);
-            SDL_RenderFillRect(renderer, &bar);
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            SDL_RenderDrawRect(renderer, &outline);
-            int pctInt = static_cast<int>(pctTotal * 100.0f);
-            std::string titleLine = "Downloading " + snap.currentDownloadTitle;
-            if (snap.currentDownloadFileCount > 1) {
-                int fileIdx = snap.currentDownloadIndex + 1;
-                if (fileIdx < 1) {
-                    fileIdx = 1;
-                }
-                if (fileIdx > snap.currentDownloadFileCount) {
-                    fileIdx = snap.currentDownloadFileCount;
-                }
-                titleLine +=
-                    "  (" + std::to_string(fileIdx) + "/" + std::to_string(snap.currentDownloadFileCount) + ")";
-            }
-            drawText(renderer, outline.x, outline.y - 28, titleLine, fg, 2);
-            if (curBytes > 0) {
-                int pctCurInt = static_cast<int>(pctCurrent * 100.0f);
-                drawText(renderer, outline.x, outline.y + 50,
-                         "Current  " + std::to_string(pctCurInt) + "% (" + humanSize(curDone) + " / " +
-                             humanSize(curBytes) + ")",
-                         fg, 2);
-            }
-            drawText(renderer, outline.x, outline.y + 80,
-                     "Overall  " + std::to_string(pctInt) + "% (" + humanSize(totalDone) + " / " +
-                         humanSize(totalBytes) + ")" +
-                         (snap.lastSpeedMBps > 0.1 ? ("  @" +
-                                                      [](double mbps) {
-                                                          std::ostringstream oss;
-                                                          oss << std::fixed << std::setprecision(1) << " " << mbps
-                                                              << " MB/s";
-                                                          return oss.str();
-                                                      }(snap.lastSpeedMBps))
-                                                   : std::string()),
-                     fg, 2);
-            if (totalDone == 0) {
-                static const char* dots[] = {"", ".", "..", "..."};
-                const int phase = (gFrameCounter / 20) % 4;
-                drawText(renderer, outline.x, outline.y + 110,
-                         std::string("Connecting") + dots[phase] + " waiting for data", {200, 220, 255, 255}, 2);
-            }
-            if (snap.lastDownloadFailed) {
-                drawText(renderer, outline.x, outline.y + 110, "Failed: " + snap.lastDownloadError, {255, 80, 80, 255},
-                         2);
-            }
-        }
-    } else if (snap.view == Status::View::DOWNLOADING) {
-        SDL_Color fg{255, 255, 255, 255};
-        bool resuming = (snap.currentDownloadedBytes > 0);
-        drawText(renderer, (1280 / 2) - 120, 720 / 2 - 40, resuming ? "Resuming download..." : "Connecting...", fg, 2);
-        std::string line2 =
-            resuming ? ("Already have " + humanSize(snap.currentDownloadedBytes) + " on disk") : "Waiting for data...";
-        drawText(renderer, (1280 / 2) - 120, 720 / 2 + 0, line2, fg, 2);
-        if (snap.lastDownloadFailed) {
-            drawText(renderer, (1280 / 2) - 120, 720 / 2 + 30, "Failed: " + snap.lastDownloadError, {255, 80, 80, 255},
-                     2);
-        }
-    }
-
-    int selPlat = snap.selectedPlatformIndex;
-    int selRom = snap.selectedRomIndex;
-    int selQueue = snap.selectedQueueIndex;
-    if (selPlat < 0) {
-        selPlat = 0;
-    }
-    if (selPlat >= (int)snap.platforms.size() && !snap.platforms.empty()) {
-        selPlat = (int)snap.platforms.size() - 1;
-    }
-    if (selRom < 0) {
-        selRom = 0;
-    }
-    if (snap.romsCount > 0 && selRom >= (int)snap.romsCount) {
-        selRom = (int)snap.romsCount - 1;
-    }
-    if (selQueue < 0) {
-        selQueue = 0;
-    }
-    if (snap.queueCount > 0 && selQueue >= (int)snap.queueCount) {
-        selQueue = (int)snap.queueCount - 1;
-    }
-
-    auto sanitize = [](const std::string& s) {
-        return foldUtf8ToAscii(s, true);
-    };
-
-    auto ellipsize = [&](const std::string& s, size_t maxlen) {
-        std::string clean = sanitize(s);
-        if (clean.size() <= maxlen) {
-            return clean;
-        }
-        return clean.substr(0, maxlen) + "...";
-    };
-    auto ellipsizeTight = [&](const std::string& s, double maxUnits) {
-        std::string clean = sanitize(s);
-        std::string out;
-        double units = 0.0;
-        for (char c : clean) {
-            double w = (c == ' ') ? 0.5 : 1.0; // tighter spacing for spaces
-            if (units + w > maxUnits) {
-                out += "...";
-                return out;
-            }
-            out.push_back(c);
-            units += w;
-        }
-        return out;
-    };
-
-    std::optional<romm::QueueState> selectedStateForFooter;
-    std::string header;
-    std::string controls;
-    if (snap.view == Status::View::PLATFORMS) {
-        header = "PLATFORMS  Count: " + std::to_string(snap.platforms.size());
-        if (selPlat >= 0 && selPlat < (int)snap.platforms.size()) {
-            const auto& p = snap.platforms[selPlat];
-            if (!p.slug.empty()) {
-                header += "  RomM Platform: " + ellipsize(p.slug, 16);
-            } else if (!p.id.empty()) {
-                header += "  RomM Platform: " + ellipsize(p.id, 16);
-            }
-        }
-        SDL_Color fg{255, 255, 255, 255};
-        int listHeight = static_cast<int>(snap.platforms.size()) * 26 + 32;
-        if (listHeight < 120) {
-            listHeight = 120;
-        }
-        SDL_Rect listBg{48, 60, 560, listHeight};
-        SDL_SetRenderDrawColor(renderer, 24, 70, 140, 180);
-        SDL_RenderFillRect(renderer, &listBg);
-        for (size_t i = 0; i < snap.platforms.size(); ++i) {
-            SDL_Rect r{64, 72 + static_cast<int>(i) * 26, 520, 24};
-            if ((int)i == selPlat) {
-                SDL_SetRenderDrawColor(renderer, 70, 140, 240, 255);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 40, 70, 120, 200);
-            }
-            SDL_RenderFillRect(renderer, &r);
-            drawText(renderer, r.x + 14, r.y + 6, ellipsize(snap.platforms[i].name, 40), fg, 2);
-        }
-    } else if (snap.view == Status::View::ROMS) {
-        std::string platName = snap.currentPlatformName;
-        if (platName.empty() && selPlat >= 0 && selPlat < (int)snap.platforms.size()) {
-            platName = snap.platforms[selPlat].name;
-        }
-        std::string platLabel;
-        if (!platName.empty()) {
-            platLabel = ellipsize(platName, 18);
-        }
-        header =
-            "ROMS " + (platLabel.empty() ? "" : ("[" + platLabel + "] ")) + "Count: " + std::to_string(snap.romsCount);
-        header += "  Filter: " + std::string(romFilterLabel(snap.romFilter));
-        header += "  Sort: " + std::string(romSortLabel(snap.romSort));
-        if (!snap.romSearchQuery.empty()) {
-            header += "  Search: " + ellipsize(snap.romSearchQuery, 12);
-        }
-        SDL_Color fg{255, 255, 255, 255};
-        auto drawFilledCircle = [&](int cx, int cy, int r, SDL_Color c) {
-            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
-            for (int dy = -r; dy <= r; ++dy) {
-                int dx = static_cast<int>(std::sqrt(static_cast<double>(r * r - dy * dy)));
-                SDL_RenderDrawLine(renderer, cx - dx, cy + dy, cx + dx, cy + dy);
-            }
-        };
-        auto drawCircleOutline = [&](int cx, int cy, int r, SDL_Color c) {
-            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
-            int x = r;
-            int y = 0;
-            int err = 0;
-            while (x >= y) {
-                SDL_RenderDrawPoint(renderer, cx + x, cy + y);
-                SDL_RenderDrawPoint(renderer, cx + y, cy + x);
-                SDL_RenderDrawPoint(renderer, cx - y, cy + x);
-                SDL_RenderDrawPoint(renderer, cx - x, cy + y);
-                SDL_RenderDrawPoint(renderer, cx - x, cy - y);
-                SDL_RenderDrawPoint(renderer, cx - y, cy - x);
-                SDL_RenderDrawPoint(renderer, cx + y, cy - x);
-                SDL_RenderDrawPoint(renderer, cx + x, cy - y);
-                if (err <= 0) {
-                    ++y;
-                    err += 2 * y + 1;
-                }
-                if (err > 0) {
-                    --x;
-                    err -= 2 * x + 1;
-                }
-            }
-        };
-        auto drawBadge = [&](std::optional<romm::QueueState> st, int x, int y) {
-            const int r = 7;
-            drawCircleOutline(x + r, y + r, r, SDL_Color{0, 0, 0, 220});
-            if (!st.has_value()) {
-                drawCircleOutline(x + r, y + r, r - 2, SDL_Color{100, 100, 100, 180});
-                return;
-            }
-            switch (*st) {
-                case romm::QueueState::Pending: // grey = queued
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{140, 140, 140, 255});
-                    break;
-                case romm::QueueState::Downloading: // white = active download
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{230, 230, 230, 255});
-                    break;
-                case romm::QueueState::Finalizing: // yellow = moving/renaming
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{200, 200, 120, 255});
-                    break;
-                case romm::QueueState::Completed: // green = done
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{50, 200, 110, 255});
-                    break;
-                case romm::QueueState::Resumable: // orange = resumable
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{230, 150, 60, 255});
-                    break;
-                case romm::QueueState::Failed: // red = failed
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{220, 70, 70, 255});
-                    break;
-                case romm::QueueState::Cancelled: // amber = cancelled by user
-                    drawFilledCircle(x + r, y + r, r - 2, SDL_Color{255, 180, 80, 255});
-                    break;
-            }
-        };
-        const size_t visible = snap.romsVisible.size();
-        const size_t start = snap.romsStart;
-        if (gRomsDebugFrames > 0) {
-            romm::logDebug("Render ROMS dbg: count=" + std::to_string(snap.romsCount) +
-                               " showing=" + std::to_string(visible) + " start=" + std::to_string(start) +
-                               " sel=" + std::to_string(selRom),
-                           "UI");
-            if (!snap.romsVisible.empty()) {
-                romm::logDebug(" ROM[v0]=" + ellipsize(snap.romsVisible[0].title, 60), "UI");
-            }
-            gRomsDebugFrames--;
-        }
-        int listHeight = static_cast<int>(visible) * 26 + 60;
-        int maxListHeight = 720 - 64 - 60;
-        if (listHeight > maxListHeight) {
-            listHeight = maxListHeight;
-        }
-        if (listHeight < 260) {
-            listHeight = 260;
-        }
-        SDL_Rect listBg{48, 64, 1040, listHeight};
-        SDL_SetRenderDrawColor(renderer, 12, 90, 120, 180);
-        SDL_RenderFillRect(renderer, &listBg);
-        if (snap.romsCount == 0) {
-            if (snap.netBusy) {
-                drawText(renderer, 64, 96, "Loading ROM list...", fg, 2);
-            } else {
-                drawText(renderer, 64, 96, "No ROMs found for this platform.", fg, 2);
-            }
-        }
-        if (selRom >= 0 && selRom < (int)snap.romsCount && !snap.romsVisible.empty()) {
-            size_t selOffset = 0;
-            if ((size_t)selRom >= start && (size_t)selRom < start + visible) {
-                selOffset = (size_t)selRom - start;
-            }
-            const auto& gsel = snap.romsVisible[selOffset];
-            if (isCompletedOnDiskCached(gsel)) {
-                selectedStateForFooter = romm::QueueState::Completed;
-            } else if (auto it = sQueueStateById.find(gsel.id); it != sQueueStateById.end()) {
-                selectedStateForFooter = it->second;
-            }
-        }
-        for (size_t i = 0; i < visible; ++i) {
-            size_t idx = start + i;
-            SDL_Rect r{64, 88 + static_cast<int>(i) * 26, 1008, 22};
-            if ((int)idx == selRom) {
-                SDL_SetRenderDrawColor(renderer, 80, 150, 240, 255);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 34, 90, 140, 200);
-            }
-            SDL_RenderFillRect(renderer, &r);
-            const auto& g = snap.romsVisible[i];
-            // TODO(UI): switch long titles to a scrolling marquee instead of hard ellipsis.
-            drawText(renderer, r.x + 12, r.y + 4, ellipsizeTight(g.title, 43.0), fg, 2);
-            std::string sz = humanSize(g.sizeBytes);
-            drawText(renderer, r.x + 760, r.y + 4, sz, fg, 2);
-            std::optional<romm::QueueState> st;
-            if (auto it = sQueueStateById.find(g.id); it != sQueueStateById.end()) {
-                st = it->second;
-            }
-            if (isCompletedOnDiskCached(g)) {
-                st = romm::QueueState::Completed;
-            }
-            drawBadge(st, r.x + 930, r.y + 4);
-        }
-    } else if (snap.view == Status::View::DETAIL) {
-        header = "DETAIL";
-        SDL_Color fg{255, 255, 255, 255};
-        if (!snap.romsVisible.empty()) {
-            const auto& g = snap.romsVisible[0];
-            header = "DETAIL [" + ellipsize(g.title, 22) + "]";
-            SDL_Rect cover{70, 110, 240, 240};
-            if (g.coverUrl.empty()) {
-                SDL_SetRenderDrawColor(renderer, 90, 125, 180, 255);
-                SDL_RenderFillRect(renderer, &cover);
-                drawText(renderer, cover.x + 12, cover.y + cover.h / 2 - 8, "No cover URL", fg, 2);
-            } else if (gCoverTexture && g.coverUrl == gCoverTextureUrl) {
-                SDL_RenderCopy(renderer, gCoverTexture, nullptr, &cover);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 90, 125, 180, 255);
-                SDL_RenderFillRect(renderer, &cover);
-                drawText(renderer, cover.x + 12, cover.y + cover.h / 2 - 8, "Loading cover...", fg, 2);
-                romm::CoverJob job{g.coverUrl, g.title, config};
-                if (g.coverUrl != gLastCoverRequested) {
-                    romm::logLine("Requesting cover: " + g.coverUrl);
-                    gLastCoverRequested = g.coverUrl;
-                } else {
-                    romm::logDebug("Cover already requested: " + g.coverUrl, "COVER");
-                }
-                gCoverLoader.request(job, gCoverTextureUrl);
-            }
-            SDL_Rect outline{cover.x - 2, cover.y - 2, cover.w + 4, cover.h + 4};
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            SDL_RenderDrawRect(renderer, &outline);
-            SDL_Rect info{330, 110, 880, 240};
-            SDL_SetRenderDrawColor(renderer, 32, 64, 130, 220);
-            SDL_RenderFillRect(renderer, &info);
-            drawText(renderer, cover.x + 12, cover.y + cover.h + 16, ellipsize(g.title, 28), fg, 2);
-            drawText(renderer, info.x + 16, info.y + 16,
-                     "Platform=" + ellipsize(g.platformSlug.empty() ? g.platformId : g.platformSlug, 22), fg, 2);
-            drawText(renderer, info.x + 16, info.y + 56, "Size=" + humanSize(g.sizeBytes), fg, 2);
-            drawText(renderer, info.x + 16, info.y + 96, "ID=" + ellipsize(g.id, 22), fg, 2);
-            drawText(renderer, info.x + 16, info.y + 136, "FsName=" + ellipsize(g.fsName, 34), fg, 2);
-            std::string qCount = "Queue size=" + std::to_string(snap.queueCount);
-            drawText(renderer, info.x + 16, info.y + 176, qCount, fg, 2);
-            drawText(renderer, 80, 420, "A=Queue and open queue   B=Back   Y=Queue view", fg, 2);
-        } else {
-            drawText(renderer, 80, 120, "No ROM selected.", fg, 2);
-        }
-    } else if (snap.view == Status::View::QUEUE) {
-        uint64_t total = snap.queueTotalBytes;
-        header = "QUEUE  Items: " + std::to_string(snap.queueCount) + "  Total: " + humanSize(snap.queueTotalBytes);
-        if (snap.failedHistoryCount > 0) {
-            header += "  Failed: " + std::to_string(snap.failedHistoryCount);
-        }
-        SDL_Color fg{255, 255, 255, 255};
-        size_t visible = snap.queueVisible.size();
-        size_t start = snap.queueStart;
-        int listHeight = static_cast<int>(visible) * 26 + 60;
-        int maxListHeight = 720 - 96 - 60;
-        if (listHeight > maxListHeight) {
-            listHeight = maxListHeight;
-        }
-        if (listHeight < 200) {
-            listHeight = 200;
-        }
-        SDL_Rect listBg{48, 96, 1040, listHeight};
-        SDL_SetRenderDrawColor(renderer, 90, 60, 150, 180);
-        SDL_RenderFillRect(renderer, &listBg);
-        drawText(renderer, 64, 70, "Total size: " + humanSize(total), fg, 2);
-        if (snap.queueCount == 0) {
-            std::string msg =
-                snap.downloadCompleted ? "All downloads complete." : "Queue empty. Press A in detail to add.";
-            drawText(renderer, 64, 120, msg, fg, 2);
-            int failY = 152;
-            if (!snap.recentFailed.empty()) {
-                drawText(renderer, 64, failY, "Recent failures:", SDL_Color{255, 210, 210, 255}, 2);
-                failY += 24;
-                for (const auto& q : snap.recentFailed) {
-                    std::string detail = ellipsize(q.game.title + (q.error.empty() ? "" : (": " + q.error)), 62);
-                    drawText(renderer, 64, failY, detail, SDL_Color{255, 160, 160, 255}, 2);
-                    failY += 24;
-                }
-            }
-        }
-        for (size_t i = 0; i < visible; ++i) {
-            size_t idx = start + i;
-            SDL_Rect r{64, 120 + static_cast<int>(i) * 26, 1008, 22};
-            if ((int)idx == selQueue) {
-                SDL_SetRenderDrawColor(renderer, 150, 110, 230, 255);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 110, 70, 180, 200);
-            }
-            SDL_RenderFillRect(renderer, &r);
-            if (i < snap.queueVisible.size()) {
-                const auto& q = snap.queueVisible[i];
-                drawText(renderer, r.x + 10, r.y + 4, ellipsize(q.game.title, 58), fg, 2);
-                uint64_t qSize = q.bundle.totalSize();
-                if (qSize == 0) {
-                    qSize = q.game.sizeBytes;
-                }
-                std::string sz = humanSize(qSize);
-                std::string stateStr;
-                switch (q.state) {
-                    case romm::QueueState::Pending:
-                        stateStr = "pending";
-                        break;
-                    case romm::QueueState::Downloading:
-                        stateStr = "downloading";
-                        break;
-                    case romm::QueueState::Finalizing:
-                        stateStr = "finalizing";
-                        break;
-                    case romm::QueueState::Completed:
-                        stateStr = "done";
-                        break;
-                    case romm::QueueState::Resumable:
-                        stateStr = "resumable";
-                        break;
-                    case romm::QueueState::Failed:
-                        stateStr = "failed";
-                        break;
-                    case romm::QueueState::Cancelled:
-                        stateStr = "cancelled";
-                        break;
-                }
-                drawText(renderer, r.x + 680, r.y + 4, sz + " " + stateStr, fg, 2);
-                if ((q.state == romm::QueueState::Failed || q.state == romm::QueueState::Resumable ||
-                     q.state == romm::QueueState::Cancelled) &&
-                    !q.error.empty()) {
-                    drawText(renderer, r.x + 10, r.y + 22, ellipsize(q.error, 58), SDL_Color{255, 160, 160, 255}, 2);
-                }
-            }
-        }
-    } else if (snap.view == Status::View::DOWNLOADING) {
-        header = "DOWNLOADING";
-    } else if (snap.view == Status::View::DIAGNOSTICS) {
-        header = "DIAGNOSTICS";
-        SDL_Color fg{255, 255, 255, 255};
-        SDL_Color sub{210, 240, 220, 255};
-        SDL_Rect box{64, 96, 1280 - 128, 720 - 96 - 64 - 48};
-        SDL_SetRenderDrawColor(renderer, 10, 60, 28, 220);
-        SDL_RenderFillRect(renderer, &box);
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 90);
-        SDL_RenderDrawRect(renderer, &box);
-
-        uint64_t freeBytes = romm::getFreeSpace(config.downloadDir);
-        std::string reach = "Unknown";
-        if (snap.diagnosticsProbeInFlight) {
-            reach = "Checking...";
-        } else if (snap.diagnosticsServerReachableKnown) {
-            reach = snap.diagnosticsServerReachable ? "Reachable" : "Unreachable";
-        }
-
-        int y = box.y + 18;
-        drawText(renderer, box.x + 16, y, "Config", fg, 2);
-        y += 26;
-        drawText(renderer, box.x + 16, y, "Server: " + ellipsize(config.serverUrl, 58), sub, 2);
-        y += 24;
-        drawText(renderer, box.x + 16, y, "DownloadDir: " + ellipsize(config.downloadDir, 50), sub, 2);
-        y += 24;
-        drawText(renderer, box.x + 16, y,
-                 "Timeout: " + std::to_string(config.httpTimeoutSeconds) +
-                     "s  FAT32: " + std::string(config.fat32Safe ? "true" : "false") + "  Log: " + config.logLevel,
-                 sub, 2);
-        y += 30;
-
-        drawText(renderer, box.x + 16, y, "Health", fg, 2);
-        y += 26;
-        drawText(renderer, box.x + 16, y, "Server: " + reach, sub, 2);
-        y += 24;
-        if (!snap.diagnosticsLastProbeDetail.empty()) {
-            drawText(renderer, box.x + 16, y, "Probe: " + ellipsize(snap.diagnosticsLastProbeDetail, 62), sub, 2);
-            y += 24;
-        } else {
-            drawText(renderer, box.x + 16, y, "Probe: (none yet)", sub, 2);
-            y += 24;
-        }
-        drawText(renderer, box.x + 16, y, "SD Free: " + humanSize(freeBytes), sub, 2);
-        y += 30;
-
-        drawText(renderer, box.x + 16, y, "Queue", fg, 2);
-        y += 26;
-        drawText(renderer, box.x + 16, y,
-                 "Active: " + std::to_string(snap.queueCount) + "  History: " + std::to_string(snap.historyCount) +
-                     "  Downloading: " + std::string(snap.downloadWorkerRunning ? "yes" : "no"),
-                 sub, 2);
-        y += 30;
-
-        drawText(renderer, box.x + 16, y, "Last Error", fg, 2);
-        y += 26;
-        std::string errHead = std::string(romm::errorCategoryLabel(snap.lastErrorInfo.category)) + " / " +
-                              romm::errorCodeLabel(snap.lastErrorInfo.code);
-        drawText(renderer, box.x + 16, y, errHead, sub, 2);
-        y += 24;
-        drawText(renderer, box.x + 16, y, ellipsize(snap.lastError.empty() ? "(none)" : snap.lastError, 64), sub, 2);
-        y += 24;
-        drawText(renderer, box.x + 16, box.y + box.h - 52, "A=export summary to log  B=back  R=refresh probe", fg, 2);
-    } else if (snap.view == Status::View::ACCOUNT) {
-        header = "ACCOUNT";
-        romm::drawAccountScreen(renderer, account,
-                                [&](int x, int y, const std::string& text, SDL_Color color, int scale) {
-                                    drawText(renderer, x, y, text, color, scale);
-                                });
-    } else if (snap.view == Status::View::UPDATER) {
-        header = "UPDATER";
-        SDL_Color fg{255, 255, 255, 255};
-        SDL_Color sub{220, 230, 255, 255};
-        SDL_Color warn{255, 210, 160, 255};
-        SDL_Color ok{190, 255, 210, 255};
-        SDL_Color bad{255, 170, 170, 255};
-
-        SDL_Rect box{64, 96, 1280 - 128, 720 - 96 - 64 - 48};
-        SDL_SetRenderDrawColor(renderer, 10, 12, 40, 230);
-        SDL_RenderFillRect(renderer, &box);
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 90);
-        SDL_RenderDrawRect(renderer, &box);
-
-        int y = box.y + 18;
-        drawText(renderer, box.x + 16, y, "Update", fg, 2);
-        y += 26;
-        drawText(renderer, box.x + 16, y, std::string("Current: v") + romm::appVersion(), sub, 2);
-        y += 24;
-
-        std::string latestLine = "Latest: (not checked)";
-        if (snap.updateCheckInFlight) {
-            latestLine = "Latest: checking...";
-        } else if (snap.updateChecked) {
-            latestLine = "Latest: " + (snap.updateLatestTag.empty() ? std::string("(unknown)") : snap.updateLatestTag);
-            if (!snap.updateLatestPublishedAt.empty()) {
-                latestLine += "  " + ellipsize(snap.updateLatestPublishedAt, 20);
-            }
-        }
-        drawText(renderer, box.x + 16, y, latestLine, sub, 2);
-        y += 30;
-
-        if (!snap.updateError.empty()) {
-            drawText(renderer, box.x + 16, y, "Error: " + ellipsize(snap.updateError, 64), bad, 2);
-            y += 26;
-        } else if (!snap.updateStatus.empty()) {
-            drawText(renderer, box.x + 16, y, "Status: " + ellipsize(snap.updateStatus, 64), warn, 2);
-            y += 26;
-        }
-
-        if (snap.updateChecked) {
-            if (snap.updateAvailable) {
-                std::string up = "Update available.";
-                if (!snap.updateLatestName.empty()) {
-                    up += "  " + ellipsize(snap.updateLatestName, 40);
-                }
-                drawText(renderer, box.x + 16, y, up, ok, 2);
-                y += 24;
-                if (!snap.updateAssetName.empty()) {
-                    drawText(renderer, box.x + 16, y,
-                             "Asset: " + ellipsize(snap.updateAssetName, 42) + "  " +
-                                 humanSize(snap.updateAssetSizeBytes),
-                             sub, 2);
-                    y += 24;
-                }
-            } else {
-                drawText(renderer, box.x + 16, y, "You're up to date.", ok, 2);
-                y += 24;
-            }
-        }
-
-        if (snap.updateDownloaded) {
-            drawText(renderer, box.x + 16, y, "Update downloaded.", ok, 2);
-            y += 24;
-            if (!snap.updateStagedPath.empty()) {
-                drawText(renderer, box.x + 16, y, "Staged: " + ellipsize(snap.updateStagedPath, 62), sub, 2);
-                y += 24;
-            }
-            drawText(renderer, box.x + 16, y, "Restart the app to apply.", warn, 2);
-            y += 24;
-        } else if (snap.updateDownloadInFlight) {
-            drawText(renderer, box.x + 16, y, "Downloading update...", warn, 2);
-            y += 24;
-        }
-
-        drawText(renderer, box.x + 16, box.y + box.h - 52, "A=check updates  X=download update  B=back  Plus=exit", fg,
-                 2);
-    } else if (snap.view == Status::View::ERROR) {
-        header = "ERROR";
-        SDL_Color fg{255, 255, 255, 255};
-        SDL_Color sub{255, 200, 200, 255};
-        SDL_Rect box{64, 96, 1280 - 128, 720 - 96 - 64 - 48};
-        SDL_SetRenderDrawColor(renderer, 60, 0, 0, 220);
-        SDL_RenderFillRect(renderer, &box);
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 90);
-        SDL_RenderDrawRect(renderer, &box);
-
-        auto wrapLines = [](const std::string& s, size_t maxChars) -> std::vector<std::string> {
-            std::vector<std::string> out;
-            std::string cur;
-            cur.reserve(maxChars + 8);
-
-            auto flush = [&]() {
-                if (!cur.empty()) {
-                    out.push_back(cur);
-                }
-                cur.clear();
-            };
-
-            size_t i = 0;
-            while (i < s.size()) {
-                // Respect explicit newlines.
-                if (s[i] == '\n') {
-                    flush();
-                    ++i;
-                    continue;
-                }
-                // Skip repeated whitespace (but not newlines).
-                if (std::isspace(static_cast<unsigned char>(s[i]))) {
-                    ++i;
-                    continue;
-                }
-                // Read a word token.
-                size_t j = i;
-                while (j < s.size() && s[j] != '\n' && !std::isspace(static_cast<unsigned char>(s[j]))) {
-                    ++j;
-                }
-                std::string word = s.substr(i, j - i);
-                i = j;
-
-                if (cur.empty()) {
-                    // If the token itself is too long, hard-wrap it.
-                    while (word.size() > maxChars) {
-                        out.push_back(word.substr(0, maxChars));
-                        word.erase(0, maxChars);
-                    }
-                    cur = word;
-                } else if (cur.size() + 1 + word.size() <= maxChars) {
-                    cur.push_back(' ');
-                    cur += word;
-                } else {
-                    flush();
-                    while (word.size() > maxChars) {
-                        out.push_back(word.substr(0, maxChars));
-                        word.erase(0, maxChars);
-                    }
-                    cur = word;
-                }
-            }
-            flush();
-            return out;
-        };
-
-        std::string user =
-            snap.lastErrorInfo.userMessage.empty() ? "Unexpected error." : snap.lastErrorInfo.userMessage;
-        std::string codeLine = std::string("Type: ") + romm::errorCategoryLabel(snap.lastErrorInfo.category) + " / " +
-                               romm::errorCodeLabel(snap.lastErrorInfo.code);
-        if (snap.lastErrorInfo.httpStatus > 0) {
-            codeLine += "  HTTP " + std::to_string(snap.lastErrorInfo.httpStatus);
-        }
-        codeLine += snap.lastErrorInfo.retryable ? "  Retry: yes" : "  Retry: no";
-
-        drawText(renderer, box.x + 16, box.y + 16, user, fg, 2);
-        drawText(renderer, box.x + 16, box.y + 38, codeLine, sub, 2);
-
-        std::string reason = snap.lastError.empty() ? "Unknown error." : snap.lastError;
-        drawText(renderer, box.x + 16, box.y + 64, "Detail:", fg, 2);
-
-        auto lines = wrapLines(reason, 78);
-        int y = box.y + 92;
-        for (size_t li = 0; li < lines.size() && li < 12; ++li) {
-            drawText(renderer, box.x + 16, y, lines[li], sub, 2);
-            y += 22;
-        }
-
-        int hintY = box.y + box.h - 78;
-        drawText(renderer, box.x + 16, hintY, "Check log: sdmc:/switch/romm_switch_client/log.txt", fg, 2);
-        drawText(renderer, box.x + 16, hintY + 26, "Press B or Plus to exit.", fg, 2);
-    }
-
-    switch (snap.view) {
-        case Status::View::PLATFORMS:
-            controls = "A=open Y=queue Minus=account R=diagnostics L=updater Plus=exit D-Pad=scroll";
-            break;
-        case Status::View::ROMS:
-            controls = "A=details B=back Y=queue Minus=search DPad L/R=filter/sort";
-            break;
-        case Status::View::DETAIL:
-            controls = "A=queue+open B=back Y=queue Plus=exit";
-            break;
-        case Status::View::QUEUE:
-            if (snap.queueReorderActive) {
-                controls = snap.downloadWorkerRunning
-                               ? "DPad=move A=drop B=drop Minus=delete X=view downloading Plus=exit"
-                               : "DPad=move A=drop B=drop Minus=delete X=start downloads Plus=exit";
-            } else {
-                controls = snap.downloadWorkerRunning ? "A=select DPad=scroll X=view downloading B=back Plus=exit"
-                                                      : "A=select DPad=scroll X=start downloads B=back Plus=exit";
-            }
-            break;
-        case Status::View::DOWNLOADING:
-            controls = snap.burnInMode ? "R=burn-in off B=back Plus=exit" : "R=burn-in B=back Plus=exit";
-            break;
-        case Status::View::ACCOUNT:
-            controls = "A=pair Y=enter code X=sign out L=server B=cancel/back Plus=exit";
-            break;
-        case Status::View::ERROR:
-            controls = "Minus=account B=exit Plus=exit";
-            break;
-        case Status::View::DIAGNOSTICS:
-            controls = "A=export summary B=back R=refresh Plus=exit";
-            break;
-        case Status::View::UPDATER:
-            controls = "A=check X=download B=back Plus=exit";
-            break;
-        default:
-            controls = "Plus=exit";
-            break;
-    }
-
-    static std::string gLastControls;
-    if (controls != gLastControls) {
-        romm::logDebug("Controls slug: " + controls, "UI");
-        gLastControls = controls;
-    }
-
-    std::string footerRight;
-    std::string footerStatusValue;
-    if (snap.view == Status::View::ROMS) {
-        auto stateToText = [](const std::optional<romm::QueueState>& st) -> std::string {
-            if (!st.has_value()) {
-                return "not queued";
-            }
-            switch (*st) {
-                case romm::QueueState::Pending:
-                    return "queued";
-                case romm::QueueState::Downloading:
-                    return "downloading";
-                case romm::QueueState::Finalizing:
-                    return "finalizing";
-                case romm::QueueState::Completed:
-                    return "completed";
-                case romm::QueueState::Resumable:
-                    return "resumable";
-                case romm::QueueState::Failed:
-                    return "failed";
-                case romm::QueueState::Cancelled:
-                    return "cancelled";
-            }
-            return "unknown";
-        };
-        footerStatusValue = stateToText(selectedStateForFooter);
-    }
-
-    if (!header.empty()) {
-        bool showThr = false;
-        if (snap.netBusy) {
-            Uint32 nowMs = SDL_GetTicks();
-            if (nowMs >= snap.netBusySinceMs && (nowMs - snap.netBusySinceMs) >= 2000) {
-                showThr = true;
-            }
-        }
-        drawHeaderBar(header, rightInfo, showThr);
-    }
-    if (!controls.empty()) {
-        // Draw only the left footer text here; status is drawn with fixed positioning below.
-        drawFooterBar(controls);
-        if (snap.view == Status::View::ROMS) {
-            SDL_Color hint{200, 220, 255, 255};
-            const int labelX = 960;
-            const int valueX = labelX + 110; // extra spacing to avoid clipping long values
-            drawText(renderer, labelX, 720 - 36, "Status:", hint, 2);
-            drawText(renderer, valueX, 720 - 36, footerStatusValue, hint, 2);
-        } else if (!footerRight.empty()) {
-            // Fallback for other views if right text is provided.
-            SDL_Color hint{200, 220, 255, 255};
-            int charW = 6 * 2;
-            int textW = static_cast<int>(footerRight.size()) * charW;
-            int x = 1280 - 160 - textW;
-            if (x < 32) {
-                x = 32;
-            }
-            drawText(renderer, x, 720 - 36, footerRight, hint, 2);
-        }
-    }
-
-    SDL_RenderPresent(renderer);
-}
-
 // libnx's default TCP receive buffer tops out at 256 KiB. Throughput is bounded by
 // window / round-trip time, and Switch Wi-Fi round trips under load are often
 // 200-500 ms, which caps downloads below 1 MB/s. Allow the window to grow to 4 MiB
@@ -1632,6 +134,7 @@ int main(int argc, char** argv) {
     setvbuf(stderr, nullptr, _IONBF, 0);
     initializeSockets();
     std::thread speedTestThread;
+    romm::ui::RenderState renderState;
 #if HAS_NXLINK
     int nxfd = nxlinkStdio();
     if (nxfd >= 0) {
@@ -2178,7 +681,7 @@ int main(int argc, char** argv) {
         {
             std::lock_guard<std::mutex> lock(status.mutex);
             lines.push_back("Diagnostics Summary");
-            lines.push_back("View=" + std::string(viewName(status.currentView)));
+            lines.push_back("View=" + std::string(romm::ui::viewName(status.currentView)));
             lines.push_back("ServerURL=" + config.serverUrl);
             lines.push_back("DownloadDir=" + config.downloadDir);
             lines.push_back("TimeoutSec=" + std::to_string(config.httpTimeoutSeconds));
@@ -2640,7 +1143,7 @@ int main(int argc, char** argv) {
     configReady = romm::loadConfig(config, cfgError, &cfgErrInfo);
     account.restore(config, accountError);
     session.replace(config);
-    gCoverLoader.start(fetchCoverData);
+    renderState.covers.start();
     if (!configReady && config.serverUrl.empty()) {
         std::lock_guard<std::mutex> lock(status.mutex);
         status.currentView = Status::View::ACCOUNT;
@@ -2985,7 +1488,7 @@ int main(int argc, char** argv) {
             if (applyErr) {
                 romm::logLine("Failed to fetch ROMs: " + fetchErr);
             } else if (applyOk) {
-                gViewTraceFrames = 8;
+                renderState.traceNextFrames(8);
                 romm::logLine("Fetched ROMs count=" + std::to_string(appliedCount) +
                               (firstTitle.empty() ? "" : " first=" + firstTitle));
             }
@@ -3092,7 +1595,7 @@ int main(int argc, char** argv) {
             appliedQueueRevForRoms = status.downloadQueueRevision;
             appliedHistRevForRoms = status.downloadHistoryRevision;
         }
-        processCoverResult(renderer);
+        renderState.covers.uploadFinishedCover(renderer);
         bool viewChangedThisFrame = false;
         // TODO(nav): extract view transitions into a ViewController and align hints with mapping.
         // Adjust selection index based on current view (platforms/roms/queue)
@@ -3164,7 +1667,7 @@ int main(int argc, char** argv) {
             }
             if (!romm::canEnqueueGame(status, enriched)) {
                 romm::logLine("ROM already queued this session: " + enriched.title);
-                gViewTraceFrames = 4;
+                renderState.traceNextFrames(4);
                 return;
             }
             {
@@ -3202,7 +1705,7 @@ int main(int argc, char** argv) {
             persistQueueState();
             romm::logLine("Queued ROM: " + enriched.title +
                           " | Queue size=" + std::to_string(status.downloadQueue.size()));
-            gViewTraceFrames = 8;
+            renderState.traceNextFrames(8);
             viewChangedThisFrame = true;
         };
         if (auto enrichedResult = enrichJobs.pollResult()) {
@@ -3571,7 +2074,7 @@ int main(int argc, char** argv) {
                             submittedFetch = true;
                         }
                         if (usedCache) {
-                            gViewTraceFrames = 8;
+                            renderState.traceNextFrames(8);
                             romm::logLine("ROM fetch cache hit for platform id=" + pid);
                             viewChangedThisFrame = true;
                             break;
@@ -3601,7 +2104,7 @@ int main(int argc, char** argv) {
                                 romm::logLine("Open DETAIL for idx=" + std::to_string(status.selectedRomIndex));
                             }
                         }
-                        gViewTraceFrames = 8;
+                        renderState.traceNextFrames(8);
                     } else if (currentView == Status::View::DETAIL) {
                         int sel = -1;
                         {
@@ -3784,7 +2287,7 @@ int main(int argc, char** argv) {
                     }
                     if (opened) {
                         romm::logLine("Opened UPDATER view.");
-                        gViewTraceFrames = 6;
+                        renderState.traceNextFrames(6);
                         viewChangedThisFrame = true;
                     }
                     break;
@@ -3796,7 +2299,7 @@ int main(int argc, char** argv) {
                         std::lock_guard<std::mutex> lock(status.mutex);
                         cur = status.currentView;
                     }
-                    romm::logLine(std::string("Back pressed in view=") + viewName(cur));
+                    romm::logLine(std::string("Back pressed in view=") + romm::ui::viewName(cur));
                     bool persistQueueAfter = false;
                     {
                         std::lock_guard<std::mutex> lock(status.mutex);
@@ -3818,18 +2321,18 @@ int main(int argc, char** argv) {
                             remoteSearchPlatformId.clear();
                             remoteSearchRevision++;
                             resetNav();
-                            gViewTraceFrames = 8;
+                            renderState.traceNextFrames(8);
                             romm::logLine("Back to PLATFORMS.");
                             viewChangedThisFrame = true;
                         } else if (cur == Status::View::DETAIL) {
                             status.currentView = Status::View::ROMS;
-                            gViewTraceFrames = 8;
+                            renderState.traceNextFrames(8);
                             romm::logLine("Back to ROMS from DETAIL.");
                             viewChangedThisFrame = true;
                         } else if (cur == Status::View::DOWNLOADING) {
                             status.currentView = Status::View::QUEUE;
                             status.burnInMode = false;
-                            gViewTraceFrames = 8;
+                            renderState.traceNextFrames(8);
                             romm::logLine("Back to QUEUE from DOWNLOADING.");
                             viewChangedThisFrame = true;
                         } else if (cur == Status::View::QUEUE) {
@@ -3846,22 +2349,23 @@ int main(int argc, char** argv) {
                                     dest = Status::View::PLATFORMS;
                                 }
                                 status.currentView = dest;
-                                gViewTraceFrames = 8;
-                                romm::logLine(std::string("Back from QUEUE to ") + viewName(dest) + ".");
+                                renderState.traceNextFrames(8);
+                                romm::logLine(std::string("Back from QUEUE to ") + romm::ui::viewName(dest) + ".");
                                 viewChangedThisFrame = true;
                             }
                         } else if (cur == Status::View::PLATFORMS) {
                             romm::logLine("Back on PLATFORMS ignored.");
                         } else if (cur == Status::View::DIAGNOSTICS) {
                             status.currentView = status.prevDiagnosticsView;
-                            gViewTraceFrames = 8;
-                            romm::logLine(std::string("Back from DIAGNOSTICS to ") + viewName(status.currentView) +
-                                          ".");
+                            renderState.traceNextFrames(8);
+                            romm::logLine(std::string("Back from DIAGNOSTICS to ") +
+                                          romm::ui::viewName(status.currentView) + ".");
                             viewChangedThisFrame = true;
                         } else if (cur == Status::View::UPDATER) {
                             status.currentView = status.prevUpdaterView;
-                            gViewTraceFrames = 8;
-                            romm::logLine(std::string("Back from UPDATER to ") + viewName(status.currentView) + ".");
+                            renderState.traceNextFrames(8);
+                            romm::logLine(std::string("Back from UPDATER to ") +
+                                          romm::ui::viewName(status.currentView) + ".");
                             viewChangedThisFrame = true;
                         } else if (cur == Status::View::ERROR) {
                             running = false;
@@ -3884,10 +2388,11 @@ int main(int argc, char** argv) {
                         status.currentView = Status::View::QUEUE;
                         status.selectedQueueIndex = 0;
                         status.queueReorderActive = false;
-                        romm::logLine(std::string("Opened queue view from ") + viewName(status.prevQueueView) +
+                        romm::logLine(std::string("Opened queue view from ") +
+                                      romm::ui::viewName(status.prevQueueView) +
                                       " items=" + std::to_string(status.downloadQueue.size()));
                     }
-                    gViewTraceFrames = 8;
+                    renderState.traceNextFrames(8);
                     viewChangedThisFrame = true;
                     break;
                 case romm::Action::StartDownload: {
@@ -3915,7 +2420,7 @@ int main(int argc, char** argv) {
                                 romm::logLine("Download already running; opening DOWNLOADING view.");
                                 std::lock_guard<std::mutex> lock(status.mutex);
                                 status.currentView = Status::View::DOWNLOADING;
-                                gViewTraceFrames = 8;
+                                renderState.traceNextFrames(8);
                                 viewChangedThisFrame = true;
                             } else {
                                 {
@@ -3951,7 +2456,7 @@ int main(int argc, char** argv) {
                                     "Starting downloads for queue size=" + std::to_string(status.downloadQueue.size()) +
                                     " totalBytes=" + std::to_string(status.totalDownloadBytes.load()));
                                 startDownloadWorker(status, config);
-                                gViewTraceFrames = 8;
+                                renderState.traceNextFrames(8);
                                 viewChangedThisFrame = true;
                             }
                         } else {
@@ -3999,23 +2504,23 @@ int main(int argc, char** argv) {
             }
         }
 
-        renderStatus(renderer, status, config, account.snapshot());
+        romm::ui::renderFrame(renderer, status, config, account.snapshot(), renderState);
 
         // Lightweight frame log for early frames to catch exit path
-        if (gFrameCounter < 5) {
+        if (renderState.frameCounter < 5) {
             std::string err = SDL_GetError();
             if (!err.empty()) {
                 romm::logDebug("SDL error: " + err, "SDL");
                 SDL_ClearError();
             }
-            romm::logDebug("Frame " + std::to_string(gFrameCounter) +
+            romm::logDebug("Frame " + std::to_string(renderState.frameCounter) +
                                " view=" + std::to_string(static_cast<int>(status.currentView)) +
                                " selP=" + std::to_string(status.selectedPlatformIndex) +
                                " selR=" + std::to_string(status.selectedRomIndex) + " plats=" +
                                std::to_string(status.platforms.size()) + " roms=" + std::to_string(status.roms.size()),
                            "UI");
         }
-        gFrameCounter++;
+        renderState.frameCounter++;
     }
 
 exit_app:
@@ -4037,9 +2542,7 @@ exit_app:
     // Restore default sleep/dim behavior on exit.
     appletSetMediaPlaybackState(false);
     appletSetAutoSleepDisabled(false);
-    if (gCoverTexture) {
-        SDL_DestroyTexture(gCoverTexture);
-    }
+    renderState.covers.releaseTexture();
     if (renderer) {
         SDL_DestroyRenderer(renderer);
     }
@@ -4053,7 +2556,7 @@ exit_app:
     if (romfsReady) {
         romfsExit();
     }
-    gCoverLoader.stop();
+    renderState.covers.stop();
     psmExit();
     timeExit();
     // Avoid unmounting SD here: the logger holds an ofstream, and unmounting while handles

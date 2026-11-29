@@ -145,6 +145,39 @@ struct Status {
     std::string updateError;
 };
 
+// Labels shown in the ROM list header and written to the log.
+inline const char* romFilterLabel(RomFilter filter) {
+    switch (filter) {
+        case RomFilter::All:
+            return "All";
+        case RomFilter::Queued:
+            return "Queued";
+        case RomFilter::Resumable:
+            return "Resumable";
+        case RomFilter::Failed:
+            return "Failed";
+        case RomFilter::Completed:
+            return "Completed";
+        case RomFilter::NotQueued:
+            return "NotQueued";
+    }
+    return "All";
+}
+
+inline const char* romSortLabel(RomSort sort) {
+    switch (sort) {
+        case RomSort::TitleAsc:
+            return "Title A-Z";
+        case RomSort::TitleDesc:
+            return "Title Z-A";
+        case RomSort::SizeDesc:
+            return "Size High-Low";
+        case RomSort::SizeAsc:
+            return "Size Low-High";
+    }
+    return "Title A-Z";
+}
+
 // Helper to run a callable while holding the status mutex, returning its result.
 // Keeps locking policy consistent across UI and worker paths.
 template <typename F>
