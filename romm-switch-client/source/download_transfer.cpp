@@ -257,10 +257,6 @@ std::string httpErrorMessage(int code) {
     return msg;
 }
 
-bool isHttpStatusError(const std::string& err, int code) {
-    return err.rfind("HTTP status " + std::to_string(code), 0) == 0;
-}
-
 // A strong ETag identifies the exact bytes; a weak one ("W/...") does not, so fall back to
 constexpr size_t kMaxPreflightBodyBytes = 64 * 1024;
 
@@ -344,6 +340,7 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
             logLine("Preflight response body: " + snippet);
         }
         info.error = "Preflight " + httpErrorMessage(code);
+        info.httpStatus = code;
         return false;
     }
     info.validator = fileValidator(parsed);
@@ -360,7 +357,8 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
 }
 
 bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg, std::atomic<bool>& stop,
-                    std::string& err) {
+                    std::string& err, int& httpStatus) {
+    httpStatus = 0;
     const int timeoutSec =
         std::min(cfg.httpTimeoutSeconds > 0 ? cfg.httpTimeoutSeconds : kDefaultStreamTimeoutSec, kMaxStreamTimeoutSec);
     uint64_t expectedBody = req.totalSize - req.startOffset;
@@ -413,6 +411,7 @@ bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg,
         },
         streamErr);
 
+    httpStatus = headers.statusCode;
     if (!checkHeaders()) {
         writer.close();
         return false;

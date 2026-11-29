@@ -38,6 +38,36 @@ bool validateHttpUrl(const std::string& url, std::string& err) {
     return true;
 }
 
+// The transport failure as a typed error, from the curl result itself.
+ErrorInfo transportError(CURLcode rc, bool cancelled, bool tooLarge, const std::string& detail) {
+    if (cancelled) {
+        return makeError(ErrorCategory::Network, ErrorCode::Cancelled, "Cancelled.", false, detail);
+    }
+    if (tooLarge) {
+        return makeError(ErrorCategory::Data, ErrorCode::InvalidData, "The server's response was too large.", false,
+                         detail);
+    }
+    switch (rc) {
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_RESOLVE_PROXY:
+            return makeError(ErrorCategory::Network, ErrorCode::DnsFailure, "DNS lookup failed.", true, detail);
+        case CURLE_COULDNT_CONNECT:
+            return makeError(ErrorCategory::Network, ErrorCode::ConnectFailure, "Failed to connect to server.", true,
+                             detail);
+        case CURLE_OPERATION_TIMEDOUT:
+            return makeError(ErrorCategory::Network, ErrorCode::Timeout, "Network operation timed out.", true, detail);
+        case CURLE_SSL_CONNECT_ERROR:
+        case CURLE_PEER_FAILED_VERIFICATION:
+        case CURLE_SSL_CACERT_BADFILE:
+        case CURLE_SSL_CERTPROBLEM:
+            return makeError(ErrorCategory::Network, ErrorCode::TlsFailure,
+                             "Secure connection failed (TLS). Check the server's certificate.", false, detail);
+        default:
+            return makeError(ErrorCategory::Network, ErrorCode::TransportFailure, "Network transport failed.", true,
+                             detail);
+    }
+}
+
 bool isNoBodyStatus(int statusCode) {
     return (statusCode >= 100 && statusCode < 200) || statusCode == 204 || statusCode == 304;
 }
@@ -375,6 +405,7 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
         } else {
             err = std::string("CURL failed: ") + curl_easy_strerror(rc);
         }
+        out.error = transportError(rc, progressState.cancelled || isCancelled(options), writeState.sizeExceeded, err);
         return false;
     }
 
@@ -402,7 +433,8 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
 bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
                          const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
-                         const std::function<bool(const char*, size_t)>& onData, std::string& err) {
+                         const std::function<bool(const char*, size_t)>& onData, std::string& err,
+                         ErrorInfo* outError) {
     outHeaders = ParsedHttpResponse{};
     err.clear();
 #ifndef UNIT_TEST
@@ -443,6 +475,9 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
                 } else {
                     err = std::string("CURL failed: ") + curl_easy_strerror(rc);
                 }
+                if (outError) {
+                    *outError = transportError(rc, progressState.cancelled || isCancelled(options), false, err);
+                }
             }
             return false;
         }
@@ -463,6 +498,10 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
         } else {
             err = std::string("CURL failed: ") + curl_easy_strerror(rc);
         }
+        if (outError) {
+            *outError =
+                transportError(rc, progressState.cancelled || isCancelled(options), writeState.sizeExceeded, err);
+        }
         return false;
     }
 
@@ -482,6 +521,7 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
     (void)headers;
     (void)options;
     (void)onData;
+    (void)outError;
     err = "httpRequestStreamed unavailable in UNIT_TEST";
     return false;
 #endif

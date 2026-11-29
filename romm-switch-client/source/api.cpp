@@ -43,7 +43,8 @@ constexpr size_t kMaxBufferedResponseBytes = 32 * 1024 * 1024;
 // resp.statusCode will be 0 on protocol/parse failure.
 bool httpRequest(const std::string& method, const std::string& url,
                  const std::vector<std::pair<std::string, std::string>>& extraHeaders, int timeoutSec,
-                 HttpResponse& resp, std::string& err, std::atomic<bool>* cancel = nullptr) {
+                 HttpResponse& resp, std::string& err, std::atomic<bool>* cancel = nullptr,
+                 ErrorInfo* transportInfo = nullptr) {
     HttpRequestOptions options;
     options.timeoutSec = timeoutSec;
     options.keepAlive = true;
@@ -54,6 +55,9 @@ bool httpRequest(const std::string& method, const std::string& url,
 
     HttpTransaction tx;
     if (!romm::httpRequestBuffered(method, url, extraHeaders, options, tx, err)) {
+        if (transportInfo) {
+            *transportInfo = tx.error;
+        }
         return false;
     }
     resp = HttpResponse{};
@@ -68,7 +72,7 @@ bool httpRequest(const std::string& method, const std::string& url,
 #else
 // Stubbed httpRequest for UNIT_TEST builds (network not exercised).
 bool httpRequest(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&, int,
-                 HttpResponse&, std::string& err, std::atomic<bool>* = nullptr) {
+                 HttpResponse&, std::string& err, std::atomic<bool>* = nullptr, ErrorInfo* = nullptr) {
     err = "httpRequest not available in UNIT_TEST build";
     return false;
 }
@@ -147,10 +151,6 @@ bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
 }
 #endif
 
-static bool shouldRetryHttpStatus(int status) {
-    return status == 408 || status == 425 || status == 429 || (status >= 500 && status <= 599);
-}
-
 static std::string buildHttpFailure(const HttpResponse& resp) {
     std::string err =
         "HTTP " + std::to_string(resp.statusCode) + (resp.statusText.empty() ? "" : (" " + resp.statusText));
@@ -169,10 +169,13 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
 
 // Simple retry wrapper for JSON GET requests.
 // Retries on transport errors/timeouts and retryable HTTP statuses (408/425/429/5xx).
+// On failure `info` says what went wrong, typed from the status code or the curl result.
 static bool httpGetJsonWithRetry(const std::string& url, const std::string& authorization, int timeoutSec,
-                                 HttpResponse& resp, std::string& err, std::atomic<bool>* cancel = nullptr) {
+                                 HttpResponse& resp, std::string& err, ErrorInfo& info,
+                                 std::atomic<bool>* cancel = nullptr) {
     const int maxAttempts = 3;
     std::string lastErr;
+    ErrorInfo lastInfo;
     bool hadHttpResponse = false;
 
     std::vector<std::pair<std::string, std::string>> headers;
@@ -184,11 +187,13 @@ static bool httpGetJsonWithRetry(const std::string& url, const std::string& auth
     for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
         if (cancel && cancel->load()) {
             err = "Cancelled";
+            info = makeError(ErrorCategory::Network, ErrorCode::Cancelled, "Cancelled.", false, err);
             return false;
         }
         HttpResponse r;
         std::string e;
-        if (httpRequest("GET", url, headers, timeoutSec, r, e, cancel)) {
+        ErrorInfo transport;
+        if (httpRequest("GET", url, headers, timeoutSec, r, e, cancel, &transport)) {
             hadHttpResponse = true;
             resp = std::move(r);
             if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -196,16 +201,21 @@ static bool httpGetJsonWithRetry(const std::string& url, const std::string& auth
             }
 
             lastErr = buildHttpFailure(resp);
-            if (shouldRetryHttpStatus(resp.statusCode) && attempt < maxAttempts) {
+            lastInfo = errorForHttpStatus(resp.statusCode, lastErr);
+            if (lastInfo.retryable && attempt < maxAttempts) {
                 int64_t delayNs = (attempt == 1) ? kRetryDelayFastNs : kRetryDelaySlowNs;
                 svcSleepThread(delayNs);
                 continue;
             }
             err = lastErr;
+            info = lastInfo;
             return false;
         }
 
         lastErr = e.empty() ? "HTTP transport failure" : e;
+        lastInfo = transport.code != ErrorCode::None ? transport
+                                                     : makeError(ErrorCategory::Network, ErrorCode::TransportFailure,
+                                                                 "Network transport failed.", true, lastErr);
         if (attempt < maxAttempts) {
             // basic backoff: 250ms, 1s
             int64_t delayNs = (attempt == 1) ? kRetryDelayFastNs : kRetryDelaySlowNs;
@@ -218,7 +228,19 @@ static bool httpGetJsonWithRetry(const std::string& url, const std::string& auth
     } else {
         err = "HTTP request failed after retries: " + lastErr;
     }
+    info = lastInfo;
+    info.detail = err;
     return false;
+}
+
+// Report a failure whose type is already known (not re-derived from the message text).
+static void setTypedApiError(std::string& outError, ErrorInfo* outInfo, const std::string& detail,
+                             const ErrorInfo& info) {
+    outError = detail;
+    if (outInfo) {
+        *outInfo = info;
+        outInfo->detail = detail;
+    }
 }
 
 static std::string buildPlatformRomsQuery(const std::string& serverUrl, const std::string& platformId, size_t limit,
@@ -248,8 +270,9 @@ bool fetchRomsIdentifiersDigest(const Config& cfg, const std::string& platformId
         cfg.serverUrl + "/api/roms/identifiers?platform_ids=" + encodedPlatformId + "&platform_id=" + encodedPlatformId;
     HttpResponse resp;
     std::string err;
-    if (!httpGetJsonWithRetry(url, authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
+    ErrorInfo netInfo;
+    if (!httpGetJsonWithRetry(url, authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err, netInfo)) {
+        setTypedApiError(outError, outInfo, err, netInfo);
         return false;
     }
     if (!parseIdentifiersDigestBody(resp.body, outDigest, err)) {
@@ -267,9 +290,10 @@ bool fetchPlatformList(const Config& cfg, std::vector<Platform>& outPlatforms, s
     }
     HttpResponse resp;
     std::string err;
+    ErrorInfo netInfo;
     if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms", authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp,
-                              err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
+                              err, netInfo)) {
+        setTypedApiError(outError, outInfo, err, netInfo);
         return false;
     }
     std::vector<Platform> platforms;
@@ -311,8 +335,9 @@ bool fetchGamesPageForPlatform(const Config& cfg, const std::string& platformId,
     std::string err;
     std::string url = buildPlatformRomsQuery(cfg.serverUrl, platformId, limit, offset);
 
-    if (!httpGetJsonWithRetry(url, authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
+    ErrorInfo netInfo;
+    if (!httpGetJsonWithRetry(url, authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err, netInfo)) {
+        setTypedApiError(outError, outInfo, err, netInfo);
         return false;
     }
 
@@ -367,8 +392,9 @@ bool searchGamesRemote(const Config& cfg, const std::string& platformId, const s
 
     HttpResponse resp;
     std::string err;
-    if (!httpGetJsonWithRetry(url.str(), authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
+    ErrorInfo netInfo;
+    if (!httpGetJsonWithRetry(url.str(), authorizationHeader(cfg), cfg.httpTimeoutSeconds, resp, err, netInfo)) {
+        setTypedApiError(outError, outInfo, err, netInfo);
         return false;
     }
 
@@ -399,8 +425,9 @@ bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, Erro
     std::string err;
     std::string url = cfg.serverUrl + "/api/roms/" + g.id;
 
-    if (!httpGetJsonWithRetry(url, auth, cfg.httpTimeoutSeconds, resp, err, cancel)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
+    ErrorInfo netInfo;
+    if (!httpGetJsonWithRetry(url, auth, cfg.httpTimeoutSeconds, resp, err, netInfo, cancel)) {
+        setTypedApiError(outError, outInfo, err, netInfo);
         return false;
     }
 
@@ -420,15 +447,15 @@ bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData
     if (!auth.empty()) {
         headers.emplace_back("Authorization", auth);
     }
-    if (!httpRequest("GET", url, headers, cfg.httpTimeoutSeconds, resp, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
+    ErrorInfo transport;
+    if (!httpRequest("GET", url, headers, cfg.httpTimeoutSeconds, resp, err, nullptr, &transport)) {
+        setTypedApiError(outError, outInfo, err, transport);
         return false;
     }
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        setApiError(outError, outInfo,
-                    "HTTP " + std::to_string(resp.statusCode) +
-                        (resp.statusText.empty() ? "" : (" " + resp.statusText)),
-                    ErrorCategory::Http);
+        const std::string detail =
+            "HTTP " + std::to_string(resp.statusCode) + (resp.statusText.empty() ? "" : (" " + resp.statusText));
+        setTypedApiError(outError, outInfo, detail, errorForHttpStatus(resp.statusCode, detail));
         return false;
     }
     outData.swap(resp.body);

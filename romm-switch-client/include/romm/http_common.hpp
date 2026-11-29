@@ -1,5 +1,7 @@
 #pragma once
 
+#include "romm/errors.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +46,7 @@ struct HttpRequestOptions {
 struct HttpTransaction {
     ParsedHttpResponse parsed;
     std::string body;
+    ErrorInfo error; // set when the request fails before a response (DNS, connect, TLS, timeout...)
 };
 
 bool httpRequestBuffered(const std::string& method, const std::string& url,
@@ -53,7 +56,8 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
 bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
                          const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
-                         const std::function<bool(const char*, size_t)>& onData, std::string& err);
+                         const std::function<bool(const char*, size_t)>& onData, std::string& err,
+                         ErrorInfo* outError = nullptr);
 
 // Initialise libcurl once, at startup, before any worker thread makes a request. Requests also
 // call it, so skipping it is safe; calling it first keeps initialisation off the worker threads.

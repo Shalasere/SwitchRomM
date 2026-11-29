@@ -25,7 +25,9 @@ enum class ErrorCode {
     HttpNotFound,
     ParseFailure,
     UnsupportedFeature,
-    InvalidData
+    InvalidData,
+    Cancelled,
+    TlsFailure
 };
 
 struct ErrorInfo {
@@ -98,11 +100,48 @@ inline const char* errorCodeLabel(ErrorCode c) {
             return "ParseFailure";
         case ErrorCode::UnsupportedFeature:
             return "UnsupportedFeature";
+        case ErrorCode::Cancelled:
+            return "Cancelled";
+        case ErrorCode::TlsFailure:
+            return "TlsFailure";
         case ErrorCode::InvalidData:
             return "InvalidData";
         default:
             return "Unknown";
     }
+}
+
+// Build an error where it happens, from what is actually known (a status code, a curl result),
+// rather than from the text of a message. `detail` is the technical text for the log.
+inline ErrorInfo makeError(ErrorCategory category, ErrorCode code, const char* userMessage, bool retryable,
+                           const std::string& detail) {
+    ErrorInfo out;
+    out.category = category;
+    out.code = code;
+    out.userMessage = userMessage;
+    out.retryable = retryable;
+    out.detail = detail;
+    return out;
+}
+
+// An HTTP error status from the server.
+inline ErrorInfo errorForHttpStatus(int status, const std::string& detail) {
+    ErrorInfo out;
+    if (status == 401) {
+        out =
+            makeError(ErrorCategory::Auth, ErrorCode::HttpUnauthorized, "Authentication failed (401).", false, detail);
+    } else if (status == 403) {
+        out = makeError(ErrorCategory::Auth, ErrorCode::HttpForbidden, "Access denied (403).", false, detail);
+    } else if (status == 404) {
+        out = makeError(ErrorCategory::Http, ErrorCode::HttpNotFound, "Requested resource was not found (404).", false,
+                        detail);
+    } else {
+        const bool retryable = status == 408 || status == 425 || status == 429 || status >= 500;
+        out =
+            makeError(ErrorCategory::Http, ErrorCode::HttpStatus, "Server returned an HTTP error.", retryable, detail);
+    }
+    out.httpStatus = status;
+    return out;
 }
 
 inline std::string toLowerCopy(const std::string& s) {
@@ -170,10 +209,6 @@ inline ErrorInfo classifyError(const std::string& detail, ErrorCategory hint = E
     } else if (l.find("unsupported config schema_version") != std::string::npos ||
                l.find("no migration available for config schema_version") != std::string::npos) {
         set(ErrorCategory::Config, ErrorCode::ConfigUnsupported, "Configuration file version is not supported.", false);
-    } else if (l.find("https:// not supported") != std::string::npos ||
-               l.find("tls not implemented") != std::string::npos || l.find("not supported") != std::string::npos ||
-               l.find("chunked transfer not supported") != std::string::npos) {
-        set(ErrorCategory::Unsupported, ErrorCode::UnsupportedFeature, "This feature is not supported yet.", false);
     } else if (http == 401) {
         set(ErrorCategory::Auth, ErrorCode::HttpUnauthorized, "Authentication failed (401).", false);
     } else if (http == 403) {
@@ -184,12 +219,11 @@ inline ErrorInfo classifyError(const std::string& detail, ErrorCategory hint = E
         set(ErrorCategory::Http, ErrorCode::HttpStatus, "Server returned an HTTP error.", http >= 500);
     } else if (l.find("dns") != std::string::npos || l.find("resolve") != std::string::npos) {
         set(ErrorCategory::Network, ErrorCode::DnsFailure, "DNS lookup failed.", true);
-    } else if (l.find("connect failed") != std::string::npos || l.find("socket") != std::string::npos) {
+    } else if (l.find("connect failed") != std::string::npos) {
         set(ErrorCategory::Network, ErrorCode::ConnectFailure, "Failed to connect to server.", true);
     } else if (l.find("timeout") != std::string::npos || l.find("timed out") != std::string::npos) {
         set(ErrorCategory::Network, ErrorCode::Timeout, "Network operation timed out.", true);
-    } else if (l.find("recv failed") != std::string::npos || l.find("send failed") != std::string::npos ||
-               l.find("transport") != std::string::npos || l.find("http request failed") != std::string::npos) {
+    } else if (l.find("transport") != std::string::npos || l.find("http request failed") != std::string::npos) {
         set(ErrorCategory::Network, ErrorCode::TransportFailure, "Network transport failed.", true);
     } else if (l.find("parse") != std::string::npos || l.find("malformed") != std::string::npos ||
                l.find("json") != std::string::npos) {

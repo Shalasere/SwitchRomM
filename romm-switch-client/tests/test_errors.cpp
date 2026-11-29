@@ -10,11 +10,14 @@ TEST_CASE("classifyError maps auth and HTTP status") {
     REQUIRE_FALSE(info.userMessage.empty());
 }
 
-TEST_CASE("classifyError maps unsupported feature") {
-    romm::ErrorInfo info = romm::classifyError("Chunked transfer not supported", romm::ErrorCategory::Network);
-    REQUIRE(info.category == romm::ErrorCategory::Unsupported);
-    REQUIRE(info.code == romm::ErrorCode::UnsupportedFeature);
-    REQUIRE_FALSE(info.retryable);
+TEST_CASE("errorForHttpStatus types the status without parsing any text") {
+    REQUIRE(romm::errorForHttpStatus(401, "x").code == romm::ErrorCode::HttpUnauthorized);
+    REQUIRE(romm::errorForHttpStatus(403, "x").category == romm::ErrorCategory::Auth);
+    REQUIRE(romm::errorForHttpStatus(404, "x").code == romm::ErrorCode::HttpNotFound);
+    REQUIRE(romm::errorForHttpStatus(503, "x").retryable);
+    REQUIRE(romm::errorForHttpStatus(429, "x").retryable);
+    REQUIRE_FALSE(romm::errorForHttpStatus(400, "x").retryable);
+    REQUIRE(romm::errorForHttpStatus(500, "not supported").httpStatus == 500);
 }
 
 TEST_CASE("classifyError maps missing required config") {
