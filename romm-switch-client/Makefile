@@ -21,7 +21,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 TARGET      := romm-switch-client
 BUILD       := build
-SOURCES     := source source/ui
+SOURCES     := source source/app source/ui
 DATA        := data
 INCLUDES    := include
 ROMFS       := romfs
