@@ -5,6 +5,7 @@
 #include "romm/app/rom_browser.hpp"
 #include "romm/downloader.hpp"
 #include "romm/logger.hpp"
+#include "romm/network.hpp"
 #include "romm/planner.hpp"
 #include "romm/queue_policy.hpp"
 #include "romm/queue_store.hpp"
@@ -163,6 +164,7 @@ void pollEnrichedRom(App& app) {
     status.lastError = result->error;
     status.lastErrorInfo =
         result->info.code == ErrorCode::None ? classifyError(result->error, ErrorCategory::Data) : result->info;
+    explainIfOffline(status.lastErrorInfo);
     logLine("Failed to enrich ROM with files: " + result->error);
 }
 

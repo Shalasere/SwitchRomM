@@ -53,6 +53,8 @@ struct ScreenSnapshot {
     RomSort romSort{RomSort::TitleAsc};
     bool downloadCompleted{false};
     bool downloadWorkerRunning{false};
+    bool waitingForNetwork{false};
+    bool appletMode{false};
     bool lastDownloadFailed{false};
     std::string lastDownloadError;
     std::string currentDownloadTitle;

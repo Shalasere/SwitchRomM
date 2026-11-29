@@ -7,6 +7,7 @@
 #include "romm/raii.hpp"
 #include "romm/http_common.hpp"
 #include "romm/manifest.hpp"
+#include "romm/network.hpp"
 #include "romm/queue_store.hpp"
 #include "romm/speed_test.hpp"
 #ifdef __SWITCH__
@@ -44,6 +45,8 @@ constexpr uint64_t kDbiPartSizeBytes = 0xFFFF0000ULL;                  // DBI/Ti
 constexpr uint64_t kFreeSpaceMarginBytes = 200ULL * 1024ULL * 1024ULL; // ~200MB margin
 constexpr size_t kStreamBufferBytes = 256 * 1024;
 constexpr int kMaxRetryBackoffMs = 2000;
+// How long a download waits for Wi-Fi to come back (e.g. after sleep) before it counts as failed.
+constexpr auto kReconnectWait = std::chrono::minutes(2);
 
 struct DownloadContext {
     std::thread worker;
@@ -54,6 +57,19 @@ struct DownloadContext {
 };
 
 DownloadContext gCtx; // global download context shared with worker
+
+// If the connection is down, wait for it and say so on screen. Returns true when the network is up.
+bool awaitConnection(Status& status) {
+    if (internetConnected()) {
+        return true;
+    }
+    logLine("No internet connection; waiting for Wi-Fi before continuing.");
+    status.waitingForNetwork.store(true);
+    const bool connected = waitForInternet(gCtx.stopRequested, kReconnectWait);
+    status.waitingForNetwork.store(false);
+    logLine(connected ? "Connection restored; continuing." : "Still no connection; giving up on this file.");
+    return connected;
+}
 
 static void recomputeTotals(Status& st) {
     uint64_t remaining = 0;
@@ -864,8 +880,12 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     logLine("Download URL: " + g.downloadUrl);
     PreflightInfo pf;
     uint64_t originalSize = g.sizeBytes;
+    awaitConnection(status);
     if (!preflight(g.downloadUrl, auth, cfg.httpTimeoutSeconds, pf)) {
         logLine("Preflight failed for " + g.title + " (HEAD/Range probe). Aborting download.");
+        if (!internetConnected()) {
+            pf.error = kNotConnectedMessage;
+        }
         setDownloadFailureState(status, true, pf.error);
         // Persist a manifest with failure reason so restart shows the failure.
         Manifest failManifest = buildManifestFor(g, g.sizeBytes, partSizeFor(cfg, g.sizeBytes));
@@ -1118,16 +1138,25 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
                 status.totalDownloadedBytes.fetch_sub(delta);
             }
             status.currentDownloadedBytes.store(haveBytes);
-            attempt++;
             if (gCtx.stopRequested.load()) {
                 break;
             }
-            // Backoff between attempts (capped) to be friendlier on slow/unstable links.
-            int backoffMs = 500 * attempt;
-            if (backoffMs > kMaxRetryBackoffMs) {
-                backoffMs = kMaxRetryBackoffMs;
+            // A dropped connection (sleep, Wi-Fi blip) is not the server's fault: wait for it, then
+            // resume from the bytes already on disk without using up an attempt.
+            const bool connectionWasLost = !internetConnected();
+            if (connectionWasLost && !awaitConnection(status)) {
+                err = kNotConnectedMessage;
+                break;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(backoffMs));
+            if (!connectionWasLost) {
+                attempt++;
+                // Backoff between attempts (capped) to be friendlier on slow/unstable links.
+                int backoffMs = 500 * attempt;
+                if (backoffMs > kMaxRetryBackoffMs) {
+                    backoffMs = kMaxRetryBackoffMs;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(backoffMs));
+            }
             if (isHttpStatusError(err, 404)) {
                 // Stale URL (manifest pointing to old file_id). Try to refresh once.
                 if (refreshMetadata()) {

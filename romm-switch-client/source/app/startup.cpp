@@ -161,14 +161,19 @@ void closeSdlVideo(SdlVideo& video) {
 }
 
 void setKeepAwake(bool keepAwake) {
-    if (keepAwake) {
-        appletSetAutoSleepDisabled(true);
-        appletSetMediaPlaybackState(true);
-        logLine("Auto-sleep disabled; media playback state set to keep screen on.");
-    } else {
-        appletSetMediaPlaybackState(false);
-        appletSetAutoSleepDisabled(false);
+    appletSetAutoSleepDisabled(keepAwake);
+    appletSetMediaPlaybackState(keepAwake);
+    logLine(keepAwake ? "Downloading: auto-sleep and screen dimming paused."
+                      : "Auto-sleep and screen dimming restored.");
+}
+
+bool launchedAsApplet() {
+    const AppletType type = appletGetAppletType();
+    const bool applet = type != AppletType_Application && type != AppletType_SystemApplication;
+    if (applet) {
+        logLine("Running in applet mode (album launch): memory is limited.");
     }
+    return applet;
 }
 
 } // namespace romm

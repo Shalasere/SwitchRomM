@@ -1,6 +1,7 @@
 #include "romm/app/app.hpp"
 
 #include "romm/app/account_flow.hpp"
+#include "romm/app/startup.hpp"
 #include "romm/downloader.hpp"
 #include "romm/filesystem.hpp"
 #include "romm/logger.hpp"
@@ -9,6 +10,8 @@
 #include "romm/speed_test.hpp"
 
 #include <SDL2/SDL.h>
+
+#include <filesystem>
 
 namespace romm {
 
@@ -41,6 +44,17 @@ void startSpeedTest(App& app) {
             logLine("Startup speed test failed: " + err);
         }
     });
+}
+
+// The configured SD prefs file, or the pre-0.3.1 location when only an older copy exists there.
+std::string platformPrefsSdPath(const Config& config) {
+    std::error_code ec;
+    if (config.platformPrefsPathSd == kPlatformPrefsPathSd && !std::filesystem::exists(kPlatformPrefsPathSd, ec) &&
+        std::filesystem::exists(kLegacyPlatformPrefsPathSd, ec)) {
+        logLine(std::string("Using platform prefs from the legacy folder: ") + kLegacyPlatformPrefsPathSd);
+        return kLegacyPlatformPrefsPathSd;
+    }
+    return config.platformPrefsPathSd;
 }
 
 void logConfigSummary(const Config& config) {
@@ -97,7 +111,7 @@ void loadLocalStorage(App& app) {
     }
     std::string prefsError;
     PlatformPrefs prefs;
-    if (loadPlatformPrefs(config.platformPrefsMode, config.platformPrefsPathSd, config.platformPrefsPathRomfs, prefs,
+    if (loadPlatformPrefs(config.platformPrefsMode, platformPrefsSdPath(config), config.platformPrefsPathRomfs, prefs,
                           prefsError)) {
         logLine("Platform prefs loaded (mode=" + config.platformPrefsMode + ")");
         std::lock_guard<std::mutex> lock(status.mutex);
@@ -131,6 +145,14 @@ void pollBackgroundJobs(App& app) {
     refreshVisibleRomsIfStale(app);
     pollEnrichedRom(app);
     applyWorkerEvents(app.status);
+}
+
+void keepAwakeWhileDownloading(App& app) {
+    const bool downloading = app.status.downloadWorkerRunning.load();
+    if (downloading != app.keepingAwake) {
+        setKeepAwake(downloading);
+        app.keepingAwake = downloading;
+    }
 }
 
 void logEarlyFrame(App& app) {

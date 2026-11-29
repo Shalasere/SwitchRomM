@@ -5,6 +5,11 @@
 
 namespace romm {
 
+// SD-card override for the bundled platform preferences, beside the app's other files. Releases up to
+// 0.3.0 read it from the legacy folder, which is still used when only that copy exists.
+constexpr const char* kPlatformPrefsPathSd = "sdmc:/switch/romm_switch_client/platform_prefs.json";
+constexpr const char* kLegacyPlatformPrefsPathSd = "sdmc:/switch/SwitchRomM/platform_prefs.json";
+
 struct Config {
     // Parsed config schema version (JSON); .env paths default to current behavior.
     int schemaVersion{1};
@@ -29,7 +34,7 @@ struct Config {
     std::string speedTestUrl;
     // Platform prefs source selection
     std::string platformPrefsMode{"auto"}; // auto | sd | romfs
-    std::string platformPrefsPathSd{"sdmc:/switch/SwitchRomM/platform_prefs.json"};
+    std::string platformPrefsPathSd{kPlatformPrefsPathSd};
     std::string platformPrefsPathRomfs{"romfs:/platform_prefs.json"};
 };
 

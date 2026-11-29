@@ -32,6 +32,13 @@ void drawPlatformsView(const FrameContext& frame, ViewChrome& chrome) {
         fillRect(frame.renderer, row, isSelected ? SDL_Color{70, 140, 240, 255} : SDL_Color{40, 70, 120, 200});
         drawText(frame.renderer, row.x + 14, row.y + 6, fitText(snap.platforms[i].name, 40), kWhite);
     }
+    if (snap.appletMode) {
+        // The usual homebrew advice: applet mode (album launch) gets a fraction of the memory.
+        constexpr SDL_Color kNoticeColor{255, 220, 120, 255};
+        drawText(frame.renderer, 640, 78, "Applet mode: memory is limited.", kNoticeColor);
+        drawText(frame.renderer, 640, 104, "For large downloads, launch from", kHintColor);
+        drawText(frame.renderer, 640, 130, "a game while holding R instead.", kHintColor);
+    }
 }
 
 } // namespace romm::ui

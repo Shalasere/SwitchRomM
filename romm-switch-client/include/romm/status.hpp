@@ -92,6 +92,10 @@ struct Status {
     std::string currentDownloadTitle;
     double lastSpeedMBps{0.0}; // last measured throughput in MB/s, updated by worker
     std::atomic<bool> downloadWorkerRunning{false};
+    // The worker lost the connection and is waiting for Wi-Fi before retrying.
+    std::atomic<bool> waitingForNetwork{false};
+    // Launched from the album or another applet, which leaves homebrew far less memory.
+    bool appletMode{false};
     std::atomic<bool> lastDownloadFailed{false};
     std::string lastDownloadError;
     bool downloadCompleted{false};

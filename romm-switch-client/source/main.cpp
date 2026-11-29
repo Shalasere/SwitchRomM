@@ -26,12 +26,12 @@ int main(int argc, char** argv) {
     const bool romfsMounted = romm::mountRomfsAndLoadFont();
 
     romm::App app;
+    app.status.appletMode = romm::launchedAsApplet();
     romm::initializeUpdaterStatus(app);
     romm::startBackgroundWorkers(app);
 
     romm::SdlVideo video;
     if (romm::openSdlVideo(video)) {
-        romm::setKeepAwake(true);
         app.render.covers.start();
         romm::loadConfiguration(app);
 
@@ -41,6 +41,7 @@ int main(int argc, char** argv) {
             app.viewChangedThisFrame = false;
             romm::updateAccount(app);
             romm::pollBackgroundJobs(app);
+            romm::keepAwakeWhileDownloading(app);
             app.render.covers.uploadFinishedCover(video.renderer);
             romm::handlePendingInput(app);
             romm::repeatHeldScroll(app, video.pad);
@@ -50,7 +51,9 @@ int main(int argc, char** argv) {
     }
 
     romm::stopApp(app);
-    romm::setKeepAwake(false);
+    if (app.keepingAwake) {
+        romm::setKeepAwake(false);
+    }
     app.render.covers.releaseTexture(); // before the renderer that owns it goes away
     romm::closeSdlVideo(video);
     if (romfsMounted) {

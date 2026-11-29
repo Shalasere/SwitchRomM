@@ -15,6 +15,7 @@ constexpr int kBarWidth = 640;
 constexpr int kBarHeight = 40;
 constexpr int kFillWidth = 600; // the fill stops short of the outline at 100%
 constexpr int kDotFrames = 20;  // frames per step of the "Connecting..." animation
+constexpr const char* kWaitingForNetwork = "Waiting for Wi-Fi; the download will resume.";
 
 float fraction(uint64_t done, uint64_t total) {
     if (total == 0) {
@@ -82,6 +83,9 @@ void drawProgress(const FrameContext& frame) {
         drawText(renderer, outline.x, outline.y + 110, std::string("Connecting") + kDots[phase] + " waiting for data",
                  kHintColor);
     }
+    if (snap.waitingForNetwork) {
+        drawText(renderer, outline.x, outline.y + 140, kWaitingForNetwork, kHintColor);
+    }
     if (snap.lastDownloadFailed) {
         drawText(renderer, outline.x, outline.y + 110, "Failed: " + snap.lastDownloadError, kErrorColor);
     }
@@ -97,6 +101,9 @@ void drawWaitingForData(const FrameContext& frame) {
     drawText(frame.renderer, x, y,
              resuming ? ("Already have " + humanSize(snap.currentDownloadedBytes) + " on disk") : "Waiting for data...",
              kWhite);
+    if (snap.waitingForNetwork) {
+        drawText(frame.renderer, x, y + 60, kWaitingForNetwork, kHintColor);
+    }
     if (snap.lastDownloadFailed) {
         drawText(frame.renderer, x, y + 30, "Failed: " + snap.lastDownloadError, kErrorColor);
     }

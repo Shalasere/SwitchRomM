@@ -4,6 +4,7 @@
 #include "romm/app/app.hpp"
 #include "romm/app/software_keyboard.hpp"
 #include "romm/logger.hpp"
+#include "romm/network.hpp"
 #include "romm/text.hpp"
 
 #include <SDL2/SDL.h>
@@ -342,6 +343,7 @@ void applyFetchErrorLocked(App& app, const RomFetchResult& done, AppliedRomFetch
     status.lastError = done.error;
     status.lastErrorInfo =
         done.errorInfo.code == ErrorCode::None ? classifyError(done.error, ErrorCategory::Network) : done.errorInfo;
+    explainIfOffline(status.lastErrorInfo);
 }
 
 void applyFirstPageLocked(App& app, RomFetchResult& done, AppliedRomFetch& applied) {
@@ -455,9 +457,13 @@ void pollPlatformList(App& app) {
     status.lastErrorInfo = result->info;
     status.currentView = Status::View::ACCOUNT;
     const bool rejected = result->info.category == ErrorCategory::Auth;
-    app.account.showError(rejected ? "RomM rejected the saved login. Press A to pair again."
-                                   : "Cannot connect to RomM. Check the server URL and connection.",
-                          rejected);
+    std::string message = "Cannot connect to RomM. Check the server URL and connection.";
+    if (rejected) {
+        message = "RomM rejected the saved login. Press A to pair again.";
+    } else if (!internetConnected()) {
+        message = kNotConnectedMessage;
+    }
+    app.account.showError(message, rejected);
 }
 
 void openSelectedPlatform(App& app) {

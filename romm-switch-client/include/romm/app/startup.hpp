@@ -28,7 +28,11 @@ struct SdlVideo {
 bool openSdlVideo(SdlVideo& video);
 void closeSdlVideo(SdlVideo& video);
 
-// Keep the console awake and the screen on so long downloads are not interrupted.
+// Pause (true) or restore (false) auto-sleep and screen dimming.
 void setKeepAwake(bool keepAwake);
+
+// True when launched from the album or another applet rather than over a game, which leaves
+// homebrew much less memory. Logged once.
+bool launchedAsApplet();
 
 } // namespace romm

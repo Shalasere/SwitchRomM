@@ -131,6 +131,8 @@ ScreenSnapshot captureSnapshot(const Status& status, const QueueStateIndex& inde
     snap.romSort = status.romSort;
     snap.downloadCompleted = status.downloadCompleted;
     snap.downloadWorkerRunning = status.downloadWorkerRunning.load();
+    snap.waitingForNetwork = status.waitingForNetwork.load();
+    snap.appletMode = status.appletMode;
     snap.lastDownloadFailed = status.lastDownloadFailed.load();
     snap.lastDownloadError = status.lastDownloadError;
     snap.currentDownloadTitle = status.currentDownloadTitle;

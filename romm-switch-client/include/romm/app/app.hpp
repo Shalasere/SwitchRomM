@@ -41,6 +41,8 @@ struct App {
     // Set when input or a finished job switched views, so the new view is drawn before any more
     // input is handled.
     bool viewChangedThisFrame{false};
+    // Auto-sleep and dimming are paused, which is done only while downloads run.
+    bool keepingAwake{false};
     // Milliseconds since boot, sampled once per frame (drives pairing timeouts).
     uint64_t nowMs{0};
 };
@@ -57,6 +59,10 @@ void loadLocalStorage(App& app);
 
 // Apply whatever background jobs finished since the last frame.
 void pollBackgroundJobs(App& app);
+
+// Pause auto-sleep and screen dimming while downloads run, and restore them when they stop, so an
+// idle app lets the console sleep like any other.
+void keepAwakeWhileDownloading(App& app);
 
 // Debug log of the first few frames, to help diagnose a crash right after launch.
 void logEarlyFrame(App& app);
