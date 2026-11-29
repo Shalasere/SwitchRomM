@@ -189,17 +189,13 @@ void parseGame(const mini::Object& o, Game& g) {
     }
 }
 
+// The same ROM: compared by RomM ROM id, or by file id when an entry has no ROM id. Never by
+// file name: different games often share one (EBOOT.PBP, game.iso).
 bool sameIdentity(const QueueItem& a, const QueueItem& b) {
-    if (!a.game.id.empty() && !b.game.id.empty() && a.game.id == b.game.id) {
-        return true;
+    if (!a.game.id.empty() && !b.game.id.empty()) {
+        return a.game.id == b.game.id;
     }
-    if (!a.game.fileId.empty() && !b.game.fileId.empty() && a.game.fileId == b.game.fileId) {
-        return true;
-    }
-    if (!a.game.fsName.empty() && !b.game.fsName.empty() && a.game.fsName == b.game.fsName) {
-        return true;
-    }
-    return false;
+    return !a.game.fileId.empty() && !b.game.fileId.empty() && a.game.fileId == b.game.fileId;
 }
 
 bool hasIdentityMatch(const std::vector<QueueItem>& list, const QueueItem& item) {

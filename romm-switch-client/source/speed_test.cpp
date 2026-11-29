@@ -12,7 +12,7 @@ namespace romm {
 
 // Measure throughput by downloading up to testBytes (discarded) and return MB/s.
 static bool measureSpeed(const std::string& url, const std::string& authorization, int timeoutSec, uint64_t testBytes,
-                         double& mbpsOut, std::string& err) {
+                         double& mbpsOut, std::string& err, std::atomic<bool>* cancel) {
     mbpsOut = 0.0;
     err.clear();
     romm::logLine("SpeedTest: target=" + url + " bytes=" + std::to_string(testBytes));
@@ -29,6 +29,7 @@ static bool measureSpeed(const std::string& url, const std::string& authorizatio
     options.timeoutSec = timeoutSec;
     options.keepAlive = false;
     options.decodeChunked = false;
+    options.cancelRequested = cancel;
 
     ParsedHttpResponse parsed;
     uint64_t received = 0;
@@ -65,7 +66,8 @@ static bool measureSpeed(const std::string& url, const std::string& authorizatio
     return true;
 }
 
-bool runSpeedTest(const Config& cfg, Status& status, uint64_t testBytes, std::string& outError) {
+bool runSpeedTest(const Config& cfg, Status& status, uint64_t testBytes, std::string& outError,
+                  std::atomic<bool>* cancel) {
     outError.clear();
     if (cfg.speedTestUrl.empty()) {
         outError = "No speed test URL set";
@@ -73,7 +75,7 @@ bool runSpeedTest(const Config& cfg, Status& status, uint64_t testBytes, std::st
     }
     const std::string auth = authorizationForUrl(cfg, cfg.speedTestUrl);
     double mbps = 0.0;
-    if (!measureSpeed(cfg.speedTestUrl, auth, cfg.httpTimeoutSeconds, testBytes, mbps, outError)) {
+    if (!measureSpeed(cfg.speedTestUrl, auth, cfg.httpTimeoutSeconds, testBytes, mbps, outError, cancel)) {
         return false;
     }
     {

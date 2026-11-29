@@ -115,13 +115,13 @@ struct CurlSlist {
 };
 
 static bool ensureCurlGlobalInit(std::string& err) {
-    static bool initAttempted = false;
+    // Several worker threads can make the first request at once; all must wait for one init.
+    static std::once_flag once;
     static bool initOk = false;
-    if (!initAttempted) {
-        initAttempted = true;
+    std::call_once(once, [] {
         initOk = (curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK);
         gCurlGlobalInitOk = initOk;
-    }
+    });
     if (!initOk) {
         err = "curl_global_init failed";
     }

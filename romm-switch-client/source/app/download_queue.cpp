@@ -341,7 +341,9 @@ void recomputeQueueTotals(Status& status) {
         }
     }
     for (const auto& item : status.downloadQueue) {
-        remaining += item.bundle.totalSize();
+        if (item.state != QueueState::Downloading) { // counted above from its progress
+            remaining += item.bundle.totalSize();
+        }
     }
     status.totalDownloadBytes.store(status.totalDownloadedBytes.load() + remaining);
 }

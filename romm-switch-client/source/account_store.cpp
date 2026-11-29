@@ -112,8 +112,11 @@ bool saveAccountRecord(const std::string& path, const AccountRecord& record, std
         err = "Cannot create the account directory.";
         return false;
     }
-    // One application writer. O_EXCL prevents following a leftover staging symlink.
+    // One application writer, so any existing temp is a leftover from an interrupted save (power
+    // loss, say). Remove it rather than fail every later save; O_EXCL still refuses to follow a
+    // staging symlink that appears in between.
     const auto temp = path + ".tmp";
+    std::remove(temp.c_str());
     int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
         err = "Cannot stage account credentials. Check SD space or an existing auth.json.tmp.";

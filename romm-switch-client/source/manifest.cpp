@@ -188,7 +188,10 @@ bool manifestCompatible(const Manifest& m, const Game& g, uint64_t expectedTotal
     if (expectedTotalSize != 0 && m.totalSize != expectedTotalSize) {
         return false;
     }
-    if (expectedPartSize != 0 && m.partSize != expectedPartSize) {
+    // A file that fits in one part has the same single part whatever the split size, so a change
+    // of the FAT32 setting only matters for files that are actually split.
+    const bool singlePartEitherWay = m.totalSize <= m.partSize && m.totalSize <= expectedPartSize;
+    if (expectedPartSize != 0 && m.partSize != expectedPartSize && !singlePartEitherWay) {
         return false;
     }
     if (!g.id.empty() && !m.rommId.empty() && m.rommId != g.id) {

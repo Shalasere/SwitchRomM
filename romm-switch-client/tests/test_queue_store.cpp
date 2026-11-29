@@ -179,3 +179,29 @@ TEST_CASE("queue store replaces the snapshot and recovers an interrupted swap") 
     std::error_code ec;
     fs::remove_all(tempDir, ec);
 }
+
+TEST_CASE("queue store keeps different ROMs that share a file name") {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::current_path() / "tmp_queue_store_shared_name";
+    const fs::path queuePath = tempDir / "queue_state.json";
+    fs::create_directories(tempDir);
+
+    romm::Status st;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        for (const char* id : {"201", "202", "203"}) {
+            st.downloadQueue.push_back(makeQueueItem(id, std::string("PS1 game ") + id, "psx", "EBOOT.PBP"));
+        }
+    }
+    std::string err;
+    REQUIRE(romm::saveQueueState(st, err, queuePath.string()));
+
+    romm::Status loaded;
+    romm::Config cfg;
+    cfg.downloadDir = (tempDir / "downloads").string();
+    REQUIRE(romm::loadQueueState(loaded, cfg, err, queuePath.string()));
+    REQUIRE(loaded.downloadQueue.size() == 3);
+
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+}

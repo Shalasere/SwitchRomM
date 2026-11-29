@@ -360,7 +360,8 @@ void handlePendingInput(App& app) {
         }
         logDebug("Input action: " + std::to_string(static_cast<int>(action)), "INPUT");
         app.lastInputMs = app.nowMs;
-        if (wakeFromIdleBurnIn(app)) {
+        // Quit (Plus, or the system asking the app to close) always goes through.
+        if (action != Action::Quit && wakeFromIdleBurnIn(app)) {
             continue; // the press only wakes the display, like a screensaver
         }
         handleAction(app, action);

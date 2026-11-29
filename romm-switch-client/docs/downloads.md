@@ -21,7 +21,10 @@
 - Queue state is persisted to `sdmc:/switch/romm_switch_client/queue_state.json` so pending items survive restarts (deduped against completed-on-disk entries). Saves write `queue_state.json.tmp` and swap it in; if a swap is interrupted the `.tmp` is loaded.
 - A ROM counts as completed only when its folder has output **and** `<download_dir>/temp/<platform>/<romId>/` is empty or absent. Multi-file downloads write `temp/.../in_progress` when they start and clear it after the last file, so a partly downloaded multi-disc game shows as Resumable, not Completed.
 - Retrying a multi-file ROM skips files already finished (regular files or FAT32 split folders whose `00`, `01`, ... parts add up to the expected size). An older copy with the same name in the ROM's folder is replaced, not renamed.
-- If temp data no longer matches the server file (size, part layout or IDs changed), it is discarded before downloading. If every byte is already in temp, the file is finalized without another request.
+- If temp data no longer matches the server file (size, part layout, IDs, or its ETag/Last-Modified, which the manifest records), it is discarded before downloading. If every byte is already in temp, the file is finalized without another request.
+- A file is finalized only when the bytes on disk equal its size; a response that stops short (a truncated 200 or an early-ending 206) is an error, not a finished file.
+- Output names keep their extension and any non-ASCII characters; names over 160 bytes are shortened from the stem. A ROM whose files would be saved under the same name (ignoring case, as FAT32/exFAT do) is refused rather than overwritten.
+- After a run, a failure is reported even if later items succeeded ("N downloads failed").
 - HTTP 404 on a file means RomM's web server could not find it on disk; rescan the library in RomM.
 
 ### Logging (see `logging.md`)

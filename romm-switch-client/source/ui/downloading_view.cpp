@@ -53,6 +53,11 @@ void drawProgress(const FrameContext& frame) {
 
     const bool allDone =
         snap.downloadCompleted || (totalDone >= totalBytes && snap.queueCount == 0 && !snap.downloadWorkerRunning);
+    if (allDone && snap.lastDownloadFailed) {
+        drawText(renderer, outline.x, outline.y - 28, "Downloads finished with failures", kWhite);
+        drawText(renderer, outline.x, outline.y + 50, snap.lastDownloadError, kErrorColor);
+        return;
+    }
     if (allDone) {
         drawText(renderer, outline.x, outline.y - 28, "Downloads complete", kWhite);
         drawText(renderer, outline.x, outline.y + 50, "All files finalized. Press B to return.", kWhite);
@@ -197,7 +202,11 @@ void drawBurnInScreen(const FrameContext& frame) {
     std::string progress;
     SDL_Color fill{18, 18, 18, 255};
     SDL_Color border{245, 245, 245, 255};
-    if (finished) {
+    if (finished && snap.lastDownloadFailed) {
+        title = "Finished With Failures";
+        fill = {64, 14, 14, 255};
+        border = {255, 110, 110, 255};
+    } else if (finished) {
         title = "All Items Finished!";
         fill = {18, 56, 22, 255};
         border = {90, 245, 120, 255};

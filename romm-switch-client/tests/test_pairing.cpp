@@ -146,11 +146,12 @@ TEST_CASE("Account store commits server-bound credentials with rollback") {
     REQUIRE(romm::loadAccountRecord(tmp.path(), loaded, err));
     REQUIRE(loaded.credential.accessToken == record.credential.accessToken);
     REQUIRE(loaded.credential.serverUrl == "https://romm.example");
+    // A temp left by an interrupted save (power loss) must not block every later save.
     std::ofstream(tmp.path() + ".tmp") << "occupied";
     record.credential.accessToken = "replacement";
-    REQUIRE_FALSE(romm::saveAccountRecord(tmp.path(), record, err));
+    REQUIRE(romm::saveAccountRecord(tmp.path(), record, err));
     REQUIRE(romm::loadAccountRecord(tmp.path(), loaded, err));
-    REQUIRE(loaded.credential.accessToken == "rmm_fixture");
+    REQUIRE(loaded.credential.accessToken == "replacement");
 }
 
 TEST_CASE("Account restoration is server bound and sign-out suppresses legacy credentials") {
@@ -324,10 +325,11 @@ TEST_CASE("A one-time token can be saved again after an SD staging failure") {
     romm::AccountController account(tmp.path(), tx);
     account.begin("https://romm.example", 0);
     until(account, 0, [&] { return account.snapshot().phase == romm::AccountSnapshot::Phase::Waiting; });
-    std::ofstream(tmp.path() + ".tmp") << "blocked staging";
+    // A folder where the temp file goes makes staging fail, like a write-protected or full card.
+    std::filesystem::create_directories(tmp.path() + ".tmp/blocked");
     until(account, 5000, [&] { return account.snapshot().phase == romm::AccountSnapshot::Phase::Error; });
     REQUIRE_FALSE(account.takeCredential().has_value());
-    std::filesystem::remove(tmp.path() + ".tmp");
+    std::filesystem::remove_all(tmp.path() + ".tmp");
     account.begin("https://romm.example", 5001);
     REQUIRE(account.takeCredential().has_value());
 }

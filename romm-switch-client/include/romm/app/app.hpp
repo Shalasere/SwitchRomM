@@ -11,6 +11,7 @@
 #include "romm/status.hpp"
 #include "romm/ui/render.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <thread>
 
@@ -33,7 +34,8 @@ struct App {
     ServerProbeWorker serverProbe;
     Updater updater;
     HeldScroll heldScroll;
-    std::thread speedTest; // optional startup throughput test; joined at shutdown
+    std::thread speedTest;                 // optional startup throughput test; joined at shutdown
+    std::atomic<bool> shuttingDown{false}; // cancels in-flight work that would delay exit
 
     bool running{true};
     // Download folder, platform preferences, manifests and the saved queue have been loaded.

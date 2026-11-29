@@ -37,6 +37,7 @@ void CoverCache::uploadFinishedCover(SDL_Renderer* renderer) {
     }
     if (!result->ok || result->pixels.empty()) {
         logLine("Cover fetch failed for " + result->title + ": " + result->error);
+        failedUrl_ = result->url; // not retried until another cover has been shown
         return;
     }
     SDL_Texture* texture =
@@ -60,10 +61,18 @@ SDL_Texture* CoverCache::textureFor(const std::string& url) const {
     return (texture_ && url == textureUrl_) ? texture_ : nullptr;
 }
 
+bool CoverCache::failed(const std::string& url) const {
+    return !url.empty() && url == failedUrl_;
+}
+
 void CoverCache::request(const std::string& url, const std::string& title, const Config& config) {
+    if (failed(url)) {
+        return;
+    }
     if (url != lastRequestedUrl_) {
         logLine("Requesting cover: " + url);
         lastRequestedUrl_ = url;
+        failedUrl_.clear(); // a different cover: allow one more try at the failed one later
     } else {
         logDebug("Cover already requested: " + url, "COVER");
     }

@@ -27,7 +27,7 @@ struct Config {
     // HTTP timeout (seconds) for network calls
     int httpTimeoutSeconds{30};
     // FAT32-safe split flag
-    bool fat32Safe{false};
+    bool fat32Safe{true}; // split files over 4 GiB into DBI-style parts; FAT32 cannot hold them
     // Logging verbosity (debug, info, warn, error)
     std::string logLevel{"info"};
     // Optional URL to fetch ~10MB for a quick throughput estimate; blank to skip.

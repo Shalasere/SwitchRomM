@@ -34,9 +34,9 @@ void startSpeedTest(App& app) {
         std::lock_guard<std::mutex> lock(status.mutex);
         status.lastSpeedMBps = kSpeedTestPending;
     }
-    app.speedTest = std::thread([config = app.config, &status]() {
+    app.speedTest = std::thread([config = app.config, &status, &app]() {
         std::string err;
-        if (runSpeedTest(config, status, kSpeedTestBytes, err)) {
+        if (runSpeedTest(config, status, kSpeedTestBytes, err, &app.shuttingDown)) {
             std::lock_guard<std::mutex> lock(status.mutex);
             logLine("Startup speed test: " + std::to_string(status.lastSpeedMBps) + " MB/s");
         } else {
@@ -188,6 +188,7 @@ void logEarlyFrame(App& app) {
 
 void stopApp(App& app) {
     logLine("Exiting main loop. running=" + std::to_string(app.running));
+    app.shuttingDown.store(true);
     stopDownloadWorker();
     // Saving an empty queue deletes the saved one, so only save a queue that was loaded.
     if (app.storageInitialized) {

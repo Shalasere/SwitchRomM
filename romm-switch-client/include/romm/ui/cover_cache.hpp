@@ -25,7 +25,11 @@ public:
     // The texture for `url`, or nullptr while it is not loaded yet.
     SDL_Texture* textureFor(const std::string& url) const;
 
-    // Ask for `url` to be fetched; repeated requests for the same cover are ignored.
+    // The last fetch of `url` failed (missing, too large or undecodable).
+    bool failed(const std::string& url) const;
+
+    // Ask for `url` to be fetched; repeated requests for the same cover, or for one that just
+    // failed, are ignored.
     void request(const std::string& url, const std::string& title, const Config& config);
 
     // Free the texture. Must run before the SDL renderer is destroyed.
@@ -36,6 +40,7 @@ private:
     SDL_Texture* texture_{nullptr};
     std::string textureUrl_;
     std::string lastRequestedUrl_;
+    std::string failedUrl_;
 };
 
 } // namespace romm::ui

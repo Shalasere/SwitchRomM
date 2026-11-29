@@ -19,6 +19,8 @@ void drawCover(const FrameContext& frame, const Game& game, const SDL_Rect& cove
         drawCoverPlaceholder(frame.renderer, cover, "No cover URL");
     } else if (SDL_Texture* texture = frame.state.covers.textureFor(game.coverUrl)) {
         SDL_RenderCopy(frame.renderer, texture, nullptr, &cover);
+    } else if (frame.state.covers.failed(game.coverUrl)) {
+        drawCoverPlaceholder(frame.renderer, cover, "No cover");
     } else {
         drawCoverPlaceholder(frame.renderer, cover, "Loading cover...");
         frame.state.covers.request(game.coverUrl, game.title, frame.config);

@@ -126,10 +126,11 @@ public:
         if (!resumeFromTempParts()) {
             return false;
         }
-        const bool alreadyComplete = haveAllBytes();
         if (!checkPlausibleSize()) {
             return false;
         }
+        // Checked after the size check: a metadata refresh there clears the temp data.
+        const bool alreadyComplete = haveAllBytes();
         if (!alreadyComplete && !transferWithRetries()) {
             const std::string message = err_.empty() ? "Download failed" : err_;
             setDownloadFailureState(status_, true, message);
@@ -647,11 +648,16 @@ void workerLoop() {
     setDownloadFailureState(*st, false, "");
     st->currentDownloadFileCount.store(0);
     logLine("Worker start, total bytes=" + std::to_string(st->totalDownloadBytes.load()));
+    size_t failedItems = 0;
+    std::string lastFailure;
     while (true) {
         QueueItem next;
         {
             std::lock_guard<std::mutex> lock(st->mutex);
             if (st->downloadQueue.empty() || gCtx.stopRequested.load()) {
+                // Cleared under the same lock as the empty check: an item queued after this point
+                // sees no running worker and starts a new one, instead of waiting for this one.
+                st->downloadWorkerRunning.store(false);
                 break;
             }
             st->currentDownloadIndex.store(0);
@@ -680,12 +686,14 @@ void workerLoop() {
             if (wasStopped) {
                 setDownloadFailureState(*st, false, "");
             } else {
+                ++failedItems;
                 std::string errCopy;
                 {
                     std::lock_guard<std::mutex> lock(st->mutex);
                     errCopy = st->lastDownloadError.empty() ? "Download failed" : st->lastDownloadError;
                 }
                 setDownloadFailureState(*st, true, errCopy);
+                lastFailure = errCopy;
             }
             bool queueChanged = false;
             {
@@ -737,18 +745,22 @@ void workerLoop() {
             }
         }
     }
-    st->downloadWorkerRunning.store(false);
     st->currentDownloadFileCount.store(0);
-    bool postCompletion = false;
+    bool runFinished = false;
     {
         std::lock_guard<std::mutex> lock(st->mutex);
-        if (st->downloadQueue.empty() && !gCtx.stopRequested.load() && !st->lastDownloadFailed.load()) {
-            postCompletion = true;
-        }
+        runFinished = st->downloadQueue.empty() && !gCtx.stopRequested.load();
     }
-    if (postCompletion) {
+    if (runFinished && failedItems == 0) {
         postWorkerEvent(*st, WorkerEvent{WorkerEventType::DownloadCompletion, false, ""});
         logLine("All downloads complete.");
+    } else if (runFinished) {
+        // A later success must not hide an earlier failure. One failure keeps its own message.
+        const std::string summary =
+            failedItems == 1 ? lastFailure
+                             : std::to_string(failedItems) + " downloads failed; see Recent failures in the queue.";
+        setDownloadFailureState(*st, true, summary);
+        logLine("Downloads finished: " + summary);
     }
     logLine("Worker done.");
 }
