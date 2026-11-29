@@ -148,3 +148,15 @@ TEST_CASE("parseHttpResponseHeaders parses Connection close and Location") {
     REQUIRE(parsed.connectionClose);
     REQUIRE(parsed.location == "https://example.com/new");
 }
+
+TEST_CASE("parseHttpResponseHeaders keeps the ETag and Last-Modified validators") {
+    romm::ParsedHttpResponse out;
+    std::string err;
+    REQUIRE(romm::parseHttpResponseHeaders("HTTP/1.1 206 Partial Content\r\n"
+                                           "ETag: \"6a2c8c2c-5ded1aa\"\r\n"
+                                           "Last-Modified: Fri, 12 Jun 2026 22:46:04 GMT\r\n"
+                                           "Content-Range: bytes 0-0/98488746",
+                                           out, err));
+    REQUIRE(out.etag == "\"6a2c8c2c-5ded1aa\"");
+    REQUIRE(out.lastModified == "Fri, 12 Jun 2026 22:46:04 GMT");
+}

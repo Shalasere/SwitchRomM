@@ -149,6 +149,10 @@ bool parseHttpResponseHeaders(const std::string& headerBlock, ParsedHttpResponse
             out.connectionClose = true;
         } else if (key == "location") {
             out.location = value;
+        } else if (key == "etag") {
+            out.etag = value;
+        } else if (key == "last-modified") {
+            out.lastModified = value;
         }
     }
     out.headersRaw = raw.str();

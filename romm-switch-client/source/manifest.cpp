@@ -51,6 +51,9 @@ std::string manifestToJson(const Manifest& m) {
         oss << "}";
     }
     oss << "]";
+    if (!m.validator.empty()) {
+        oss << ",\"validator\":\"" << escapeJson(m.validator) << "\"";
+    }
     if (!m.failureReason.empty()) {
         oss << ",\"failure_reason\":\"" << escapeJson(m.failureReason) << "\"";
     }
@@ -85,6 +88,7 @@ bool manifestFromJson(const std::string& json, Manifest& out, std::string& err) 
     getNum("total_size", out.totalSize);
     getNum("part_size", out.partSize);
     getStr("failure_reason", out.failureReason);
+    getStr("validator", out.validator);
 
     auto pit = obj.find("parts");
     if (pit != obj.end() && pit->second.type == mini::Value::Type::Array) {

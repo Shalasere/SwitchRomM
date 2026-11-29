@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "romm/download_storage.hpp"
 #include "romm/filesystem.hpp"
 #include "romm/manifest.hpp"
 
@@ -52,6 +53,31 @@ TEST_CASE("Download folder names match what earlier releases wrote") {
     REQUIRE(romm::romFolderName(g) == "rom_5");
     REQUIRE(romm::safePathComponent("") == "rom");
     REQUIRE(romm::safePathComponent("a/b\\c:d") == "abcd");
+}
+
+TEST_CASE("Server-supplied ids and slugs cannot name the current or parent folder") {
+    REQUIRE(romm::safePathComponent(".") == "rom");
+    REQUIRE(romm::safePathComponent("..") == "rom");
+    REQUIRE(romm::safePathComponent("...") == "rom");
+    REQUIRE(romm::safePathComponent("/../") == "rom");
+    REQUIRE(romm::safePathComponent("a..b") == "a..b");
+    REQUIRE(romm::safePathComponent(".hidden") == ".hidden");
+
+    romm::Config cfg;
+    cfg.downloadDir = "sdmc:/romm_cache";
+    romm::Game g;
+    g.platformSlug = "..";
+    g.id = "..";
+    g.fileId = ".";
+    g.title = "..";
+    for (const std::string& p : {romm::romFinalDir(cfg, g), romm::romTempDir(cfg, g)}) {
+        INFO(p);
+        REQUIRE(p.rfind(cfg.downloadDir + "/", 0) == 0);
+        for (const auto& part : fs::path(p)) {
+            REQUIRE(part != "..");
+            REQUIRE(part != ".");
+        }
+    }
 }
 
 TEST_CASE("A partially downloaded multi-file ROM is not reported complete") {
@@ -113,8 +139,44 @@ TEST_CASE("Manifest keeps the display title and reads older manifests without on
     REQUIRE(romm::manifestFromJson(romm::manifestToJson(m), back, err));
     REQUIRE(back.title == "Fear Effect");
 
+    m.validator = "etag:\"6a2c8c2c-5ded1aa\"";
+    REQUIRE(romm::manifestFromJson(romm::manifestToJson(m), back, err));
+    REQUIRE(back.validator == m.validator);
+    m.validator.clear();
+
     m.title.clear();
     REQUIRE(romm::manifestToJson(m).find("\"title\"") == std::string::npos);
     REQUIRE(romm::manifestFromJson(romm::manifestToJson(m), back, err));
     REQUIRE(back.title.empty());
+}
+
+TEST_CASE("Output names keep their extension and stay distinct") {
+    // Redump track names are often longer than 80 characters and differ only near the end.
+    const std::string base = "Fushigi no Dungeon - Furai no Shiren - Mysterious Dungeon of the Long Road (Japan)";
+    const std::string t1 = romm::sanitizeRelativePath(base + " (Track 01).bin");
+    const std::string t2 = romm::sanitizeRelativePath(base + " (Track 02).bin");
+    REQUIRE(t1 == base + " (Track 01).bin");
+    REQUIRE(t1 != t2);
+
+    // An over-long name is shortened from the stem, never the extension.
+    const std::string longName = romm::sanitizeRelativePath(std::string(300, 'x') + ".nsp");
+    REQUIRE(longName.size() <= 160);
+    REQUIRE(longName.substr(longName.size() - 4) == ".nsp");
+
+    // Non-ASCII names survive instead of collapsing to ".bin".
+    REQUIRE(romm::sanitizeRelativePath("\xE3\x83\x87\xE3\x82\xA3\xE3\x82\xB9\xE3\x82\xAF1.bin") ==
+            "\xE3\x83\x87\xE3\x82\xA3\xE3\x82\xB9\xE3\x82\xAF1.bin");
+
+    // Shortening never splits a UTF-8 character.
+    std::string kana;
+    for (int i = 0; i < 100; ++i) {
+        kana += "\xE3\x81\x82"; // one 3-byte character
+    }
+    const std::string cut = romm::sanitizeRelativePath(kana + ".bin");
+    REQUIRE(cut.substr(cut.size() - 4) == ".bin");
+    REQUIRE((cut.size() - 4) % 3 == 0);
+
+    // Dot-only segments and separators are still dropped.
+    REQUIRE(romm::sanitizeRelativePath("a/../b/./c:d.bin") == "a/b/cd.bin");
+    REQUIRE(romm::sanitizeRelativePath("/.../x.bin") == "x.bin");
 }

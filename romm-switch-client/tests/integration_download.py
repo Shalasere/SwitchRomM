@@ -52,6 +52,9 @@ def run_case(binary, mode):
                         continue
                     f.update({"file_path": folder, "full_path": full_path, "is_top_level": folder == rom_dir,
                               "category": "game", "missing_from_fs": False})
+                if mode == "clash":
+                    # Two files whose names differ only in case land on one FAT32/exFAT file.
+                    files[0]["path"], files[1]["path"] = "Disc.bin", "disc.bin"
                 if mode == "missing":
                     files.append({"id": 11, "file_name": "gone.bin", "file_size_bytes": 10, "file_path": rom_dir,
                                   "full_path": f"{rom_dir}/gone.bin", "is_top_level": True, "category": "game",
@@ -97,15 +100,25 @@ def run_case(binary, mode):
                 start = int(start_s)
                 if end_s:
                     end = int(end_s)
+                if mode == "shortrange" and body == LARGE and range_header != "bytes=0-0":
+                    end = start + 9  # a 206 that stops before the end of the file
+            if mode == "short" and body == LARGE and not head and not range_header:
+                # A 200 whose Content-Length (and body) is shorter than the file.
+                self.send_response(200)
+                self.send_header("Content-Length", "1000")
+                self.end_headers()
+                self.wfile.write(body[:1000])
+                return
             self.send_response(206 if range_header else 200)
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Accept-Ranges", "bytes")
+            self.send_header("ETag", '"v2"')
             if range_header:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
             self.end_headers()
             if head:
                 return
-            if mode == "disconnect" and body == LARGE and not interrupted and not range_header:
+            if mode in ("disconnect", "shortrange") and body == LARGE and not interrupted and not range_header:
                 interrupted = True
                 self.wfile.write(body[:len(body)//2])
                 self.wfile.flush()
@@ -118,30 +131,40 @@ def run_case(binary, mode):
     thread.start()
     try:
         with tempfile.TemporaryDirectory(prefix="switchromm-integration-") as tmp:
-            expected = {"401": "authentication failed", "403": "access denied", "404": "file not found on the server"}
+            expected = {"401": "authentication failed", "403": "access denied", "404": "file not found on the server",
+                        "short": "to complete the file", "shortrange": "to complete the file",
+                        "clash": "would both be saved as"}
             if mode == "existing":
                 folder = pathlib.Path(tmp) / "test" / "Fixture_13"
                 folder.mkdir(parents=True)
                 (folder / "small file.bin").write_bytes(SMALL)
                 (folder / "data").mkdir()
                 (folder / "data" / "large.bin").write_bytes(LARGE)
-            if mode in ("tempcomplete", "stalemanifest"):
+            if mode in ("tempcomplete", "stalemanifest", "replaced"):
                 # Temp layout written by the downloader: temp/<platform>/<romId>/<fileId>/<title>_<romId>.tmp
                 part_dir = pathlib.Path(tmp) / "temp" / "test" / "13" / "10" / "Fixture_13.tmp"
                 part_dir.mkdir(parents=True)
+                validator = None
                 if mode == "tempcomplete":
                     # Every byte already downloaded; only finalize was interrupted.
                     total, data = len(LARGE), LARGE
+                elif mode == "replaced":
+                    # Half of an older file of the same size, recorded under the old ETag. The
+                    # server now serves a different version, so these bytes must be discarded.
+                    total, data, validator = len(LARGE), b"\xbb" * (len(LARGE) // 2), 'etag:"v1"'
                 else:
                     # Parts from an older, different server file must never be reused.
                     total, data = len(LARGE) + 1000, b"\xaa" * len(LARGE)
                 (part_dir / "00.part").write_bytes(data)
                 url = f"http://127.0.0.1:{server.server_port}/api/roms/10/files/content/large.bin"
-                (part_dir / "manifest.json").write_text(json.dumps({
+                manifest = {
                     "romm_id": "13", "file_id": "10", "fs_name": "large.bin", "url": url,
                     "total_size": total, "part_size": total,
                     "parts": [{"index": 0, "size": total, "sha256": ""}],
-                }))
+                }
+                if validator:
+                    manifest["validator"] = validator
+                (part_dir / "manifest.json").write_text(json.dumps(manifest))
             result = subprocess.run([
                 str(binary), f"http://127.0.0.1:{server.server_port}", tmp,
                 "failure" if mode in expected else ("basic" if mode == "basic" else "success"), expected.get(mode, ""),
@@ -170,8 +193,10 @@ def run_case(binary, mode):
                                    if m == "GET" and path.endswith("/large.bin") and r != "bytes=0-0"]
                 if mode == "tempcomplete":
                     assert not large_body_gets, requests
-                if mode == "stalemanifest":
+                if mode in ("stalemanifest", "replaced"):
                     assert large_body_gets, requests
+                if mode == "replaced":
+                    assert all(r is None for r in large_body_gets), requests  # restarted, not resumed
                 if mode == "disconnect":
                     assert interrupted
                     assert any(r and r != "bytes=0-0" for _, _, r in requests), requests
@@ -185,5 +210,5 @@ def run_case(binary, mode):
 if __name__ == "__main__":
     binary = pathlib.Path(sys.argv[1]).resolve()
     for mode in ("bundle", "legacy", "basic", "external", "existing", "head405", "disconnect", "refresh",
-                 "tempcomplete", "stalemanifest", "missing", "401", "403", "404"):
+                 "tempcomplete", "stalemanifest", "replaced", "missing", "short", "shortrange", "clash", "401", "403", "404"):
         run_case(binary, mode)

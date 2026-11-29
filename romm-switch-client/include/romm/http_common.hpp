@@ -25,6 +25,8 @@ struct ParsedHttpResponse {
     bool connectionClose{false};
     std::string headersRaw;
     std::string location;
+    std::string etag;
+    std::string lastModified;
 };
 
 // Parse HTTP status line + headers (headerBlock excludes the trailing CRLFCRLF). Lives in http_headers.cpp.

@@ -24,6 +24,7 @@ struct Manifest {
     uint64_t partSize{0};
     std::vector<ManifestPart> parts;
     std::string failureReason; // optional: set when download aborted (e.g., preflight fail)
+    std::string validator;     // optional: the server's ETag/Last-Modified when the download began
 };
 
 // Serialize/deserialize manifest as JSON strings (host-testable).

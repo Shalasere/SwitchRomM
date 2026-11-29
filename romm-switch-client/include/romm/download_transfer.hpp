@@ -15,6 +15,9 @@ namespace romm {
 struct PreflightInfo {
     bool supportsRanges{false};
     uint64_t contentLength{0};
+    // Identifies this version of the file (a strong ETag, else Last-Modified); empty if the
+    // server sends neither. Partial downloads are resumed only while it is unchanged.
+    std::string validator;
     std::string error;
 };
 

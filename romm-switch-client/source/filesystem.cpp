@@ -39,7 +39,9 @@ std::string safePathComponent(const std::string& in) {
             out.push_back(static_cast<char>(c));
         }
     }
-    if (out.empty()) {
+    // "." and ".." (or any all-dot name) would point at the current or parent folder once joined
+    // into a path, so a server-supplied id or slug could escape the download directory.
+    if (out.find_first_not_of('.') == std::string::npos) {
         out = "rom";
     }
     return out;

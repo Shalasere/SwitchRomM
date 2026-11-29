@@ -12,9 +12,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -240,8 +242,12 @@ private:
     void prepareManifest() {
         bool needRewrite = true;
         if (readManifestFile(manifestPath_, manifest_)) {
-            const bool compatible = manifestCompatible(manifest_, g_, totalSize_, partSize_);
-            if (compatible && manifest_.failureReason.empty()) {
+            // Same size is not enough: a replaced file of equal size (a fixed dump, say) must not be
+            // stitched onto the old bytes. Manifests from before validators were recorded have none.
+            const bool sameVersion =
+                manifest_.validator.empty() || pf_.validator.empty() || manifest_.validator == pf_.validator;
+            const bool compatible = sameVersion && manifestCompatible(manifest_, g_, totalSize_, partSize_);
+            if (compatible && manifest_.failureReason.empty() && manifest_.validator == pf_.validator) {
                 needRewrite = false;
             } else if (!compatible) {
                 // The server's file changed (size, part layout or IDs): old parts belong to different
@@ -253,6 +259,7 @@ private:
         }
         if (needRewrite) {
             manifest_ = buildManifestFor(g_, totalSize_, partSize_);
+            manifest_.validator = pf_.validator;
             writeManifestFile(manifestPath_, manifest_);
         }
     }
@@ -495,6 +502,12 @@ private:
                 return fail("Cannot replace existing file: " + ec.message());
             }
         }
+        // Last check before the file is marked complete: exactly the server's size is on disk.
+        const uint64_t onDisk = partBytesOnDisk(tmpDir_);
+        if (totalSize_ > 0 && onDisk != totalSize_) {
+            return fail("Downloaded " + std::to_string(onDisk) + " of " + std::to_string(totalSize_) +
+                        " bytes; the file is incomplete");
+        }
         logLine("Finalize: moving temp to " + finalPath_.string());
         if (!finalizeParts(tmpDir_, finalPath_.string())) {
             return fail("Finalize failed");
@@ -544,10 +557,33 @@ private:
 };
 
 // Download a bundle (supports multiple files iteratively).
+// Two files that would be saved under the same name (FAT32 and exFAT ignore case) would overwrite
+// each other while both are reported complete. Returns the clashing name, or an empty string.
+static std::string clashingOutputName(const DownloadBundle& b) {
+    std::set<std::string> seen;
+    for (const auto& f : b.files) {
+        std::string name = sanitizeRelativePath(!f.relativePath.empty() ? f.relativePath : f.name);
+        std::string key = name;
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (!seen.insert(key).second) {
+            return name;
+        }
+    }
+    return std::string();
+}
+
 bool downloadBundle(const DownloadBundle& bundle, Status& status, const Config& cfg) {
     const DownloadBundle& b = bundle;
     if (b.files.empty()) {
         logLine("Bundle has no files; falling back to single file from game metadata");
+        return false;
+    }
+    const std::string clash = clashingOutputName(b);
+    if (!clash.empty()) {
+        const std::string message = "Two files in " + b.title + " would both be saved as \"" + clash + "\"";
+        logLine(message);
+        setDownloadFailureState(status, true, message);
         return false;
     }
     status.currentDownloadFileCount.store(b.files.size());

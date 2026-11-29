@@ -118,8 +118,16 @@ bool ensureFreeSpace(const std::string& path, uint64_t neededBytes, uint64_t* ou
     return freeBytes >= neededBytes + kFreeSpaceMarginBytes;
 }
 
-// Best-effort recursive directory delete used for cleaning stale temp folders.
+// Best-effort recursive directory delete used for cleaning stale temp folders. Every caller builds
+// its path below the download directory, so a ".." component means a path was built from bad input;
+// refuse rather than delete outside that directory.
 void removeDirRecursive(const std::string& path) {
+    for (const auto& part : std::filesystem::path(path)) {
+        if (part == "..") {
+            logLine("Refusing to delete a path that leaves the download directory: " + path);
+            return;
+        }
+    }
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) {
         return;
@@ -241,6 +249,10 @@ bool finalizeParts(const std::string& tmpDir, const std::string& finalDir) {
         }
     }
     closedir(d);
+    if (partFiles.empty()) {
+        logLine("Finalize: no part files in " + tmpDir);
+        return false;
+    }
     std::sort(partFiles.begin(), partFiles.end());
 
     // If only one part and it fits in a single file, emit a plain XCI/NSP file instead of a folder.
@@ -320,29 +332,63 @@ bool finalizeParts(const std::string& tmpDir, const std::string& finalDir) {
     return true;
 }
 
+namespace {
+
+// Longest name kept for one path segment, in bytes. FAT32 and exFAT allow 255 characters, so
+// this leaves room for the rest of the path while keeping Redump-style names intact.
+constexpr size_t kMaxSegmentBytes = 160;
+constexpr size_t kMaxExtensionBytes = 16;
+
+// Cut `s` to at most `limit` bytes without splitting a UTF-8 character.
+std::string clampUtf8(const std::string& s, size_t limit) {
+    if (s.size() <= limit) {
+        return s;
+    }
+    size_t cut = limit;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) {
+        --cut;
+    }
+    return s.substr(0, cut);
+}
+
+// Shorten an over-long name from the end of its stem, keeping the extension (".bin", ".nsp").
+std::string clampSegment(const std::string& name) {
+    if (name.size() <= kMaxSegmentBytes) {
+        return name;
+    }
+    const size_t dot = name.rfind('.');
+    if (dot != std::string::npos && dot > 0 && name.size() - dot <= kMaxExtensionBytes) {
+        const std::string ext = name.substr(dot);
+        return clampUtf8(name.substr(0, dot), kMaxSegmentBytes - ext.size()) + ext;
+    }
+    return clampUtf8(name, kMaxSegmentBytes);
+}
+
+} // namespace
+
 std::string sanitizeRelativePath(const std::string& rel) {
-    // Split on separators, drop "." and "..", collapse empties, clamp segment length.
+    // Split on separators, drop "." and "..", collapse empties, and shorten over-long names.
+    // Non-ASCII (UTF-8) names are kept: the SD card stores them, and dropping their bytes made
+    // different files, such as Japanese disc names, collapse into the same output name.
     std::vector<std::string> segments;
     std::string cur;
     auto flush = [&]() {
         if (cur.empty()) {
             return;
         }
-        if (cur == "." || cur == "..") {
+        if (cur.find_first_not_of('.') == std::string::npos) {
             cur.clear();
             return;
         }
-        if (cur.size() > 80) {
-            cur = cur.substr(0, 80);
-        }
-        segments.push_back(cur);
+        segments.push_back(clampSegment(cur));
         cur.clear();
     };
-    for (char c : rel) {
+    for (char ch : rel) {
+        const unsigned char c = static_cast<unsigned char>(ch);
         if (c == '/' || c == '\\') {
             flush();
-        } else if (c >= 32 && c < 127 && c != ':') {
-            cur.push_back(c);
+        } else if ((c >= 32 && c != 127 && c != ':')) {
+            cur.push_back(ch);
         }
     }
     flush();

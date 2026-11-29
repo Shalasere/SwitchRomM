@@ -155,6 +155,19 @@ bool validateStreamHeaders(const ParsedHttpResponse& headers, const StreamReques
               std::to_string(expectedBody) + ")";
         return false;
     }
+    // The response must carry the rest of the file. A shorter one (a truncated 200, or a 206 that
+    // stops early) would otherwise be finalized as the complete file.
+    if (req.totalSize > 0) {
+        const uint64_t remaining = req.totalSize - std::min(req.startOffset, req.totalSize);
+        const bool rangeEndsShort =
+            headers.hasContentRange && (headers.contentRangeEnd + 1 != req.totalSize ||
+                                        (headers.hasContentRangeTotal && headers.contentRangeTotal != req.totalSize));
+        if (rangeEndsShort || (expectedBody && expectedBody != remaining)) {
+            err = "Server sent " + std::to_string(expectedBody) + " bytes; expected " + std::to_string(remaining) +
+                  " to complete the file";
+            return false;
+        }
+    }
     logLine("Stream headers ok: status=" + std::to_string(statusCode) +
             " clen=" + std::to_string(headers.contentLength) + " expected=" + std::to_string(expectedBody) +
             (req.useRange ? " (range)" : ""));
@@ -252,6 +265,15 @@ bool isHttpStatusError(const std::string& err, int code) {
     return err.rfind("HTTP status " + std::to_string(code), 0) == 0;
 }
 
+// A strong ETag identifies the exact bytes; a weak one ("W/...") does not, so fall back to
+// Last-Modified. Empty when the server sends neither.
+static std::string fileValidator(const ParsedHttpResponse& parsed) {
+    if (!parsed.etag.empty() && parsed.etag.rfind("W/", 0) != 0) {
+        return "etag:" + parsed.etag;
+    }
+    return parsed.lastModified.empty() ? std::string() : "modified:" + parsed.lastModified;
+}
+
 bool preflight(const std::string& url, const std::string& authorization, int timeoutSec, std::atomic<bool>& stop,
                PreflightInfo& info) {
     info = {};
@@ -295,6 +317,7 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
     if (doRequest("HEAD", false, code, parsed) && code >= 200 && code < 300) {
         info.contentLength = parsed.contentLength;
         info.supportsRanges = parsed.acceptRanges;
+        info.validator = fileValidator(parsed);
         if (info.contentLength > 0) {
             return true;
         }
@@ -322,6 +345,7 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
         info.error = "Preflight " + httpErrorMessage(code);
         return false;
     }
+    info.validator = fileValidator(parsed);
     uint64_t crTotal = parsed.hasContentRangeTotal ? parsed.contentRangeTotal : 0;
     if (crTotal > 0) {
         info.contentLength = crTotal;
