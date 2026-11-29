@@ -13,6 +13,9 @@
 
 namespace romm::ui {
 
+constexpr int kScreenWidth = 1280;
+constexpr int kScreenHeight = 720;
+
 // Download state per ROM id for the list badges. Rebuilding it means copying the whole queue
 // and history, so it is only refreshed when either revision changes.
 struct QueueStateIndex {

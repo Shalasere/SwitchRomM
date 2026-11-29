@@ -3,6 +3,7 @@
 #include "romm/account.hpp"
 #include "romm/app/diagnostics.hpp"
 #include "romm/app/download_queue.hpp"
+#include "romm/app/input_router.hpp"
 #include "romm/app/rom_browser.hpp"
 #include "romm/app/updater_flow.hpp"
 #include "romm/config.hpp"
@@ -11,6 +12,7 @@
 #include "romm/ui/render.hpp"
 
 #include <cstdint>
+#include <thread>
 
 namespace romm {
 
@@ -30,6 +32,8 @@ struct App {
     QueueEnrichment enrichment;
     ServerProbeWorker serverProbe;
     Updater updater;
+    HeldScroll heldScroll;
+    std::thread speedTest; // optional startup throughput test; joined at shutdown
 
     bool running{true};
     // Download folder, platform preferences, manifests and the saved queue have been loaded.
@@ -40,5 +44,24 @@ struct App {
     // Milliseconds since boot, sampled once per frame (drives pairing timeouts).
     uint64_t nowMs{0};
 };
+
+// Start the background workers each area uses.
+void startBackgroundWorkers(App& app);
+
+// Read the config and saved account. With a server configured, load local storage, start the
+// optional speed test and fetch the platform list; otherwise start on the ACCOUNT view.
+void loadConfiguration(App& app);
+
+// Platform preferences, download manifests and the saved queue from the SD card.
+void loadLocalStorage(App& app);
+
+// Apply whatever background jobs finished since the last frame.
+void pollBackgroundJobs(App& app);
+
+// Debug log of the first few frames, to help diagnose a crash right after launch.
+void logEarlyFrame(App& app);
+
+// Stop downloads and every worker, and save the queue. Rendering is torn down separately.
+void stopApp(App& app);
 
 } // namespace romm

@@ -16,8 +16,6 @@
 
 namespace romm::ui {
 
-constexpr int kScreenWidth = 1280;
-constexpr int kScreenHeight = 720;
 constexpr int kHeaderHeight = 52;
 constexpr int kFooterHeight = 48;
 constexpr int kTextMargin = 32;      // left edge of header and footer text
