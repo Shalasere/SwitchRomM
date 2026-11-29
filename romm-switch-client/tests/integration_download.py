@@ -99,7 +99,7 @@ def run_case(binary, mode):
     thread.start()
     try:
         with tempfile.TemporaryDirectory(prefix="switchromm-integration-") as tmp:
-            expected = {"401": "authentication failed", "403": "access denied", "404": "endpoint not found"}
+            expected = {"401": "authentication failed", "403": "access denied", "404": "file not found on the server"}
             if mode == "existing":
                 folder = pathlib.Path(tmp) / "test" / "Fixture_13"
                 folder.mkdir(parents=True)

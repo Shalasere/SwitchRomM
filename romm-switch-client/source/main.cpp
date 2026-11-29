@@ -1064,7 +1064,8 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
             }
             // Total size is small enough to compute under lock; avoids copying the full queue.
             for (const auto& q : status.downloadQueue) {
-                snap.queueTotalBytes += q.game.sizeBytes;
+                const uint64_t bundleBytes = q.bundle.totalSize();
+                snap.queueTotalBytes += bundleBytes > 0 ? bundleBytes : q.game.sizeBytes;
             }
         }
 
@@ -4506,7 +4507,7 @@ int main(int argc, char** argv) {
                                 viewChangedThisFrame = true;
                             }
                         } else {
-                            romm::logLine("StartDownload outside QUEUE; ignoring.");
+                            romm::logLine("StartDownload ignored: not in the queue view or the queue is empty.");
                         }
                     }
                     break;
@@ -4557,6 +4558,7 @@ int main(int argc, char** argv) {
             std::string err = SDL_GetError();
             if (!err.empty()) {
                 romm::logDebug("SDL error: " + err, "SDL");
+                SDL_ClearError();
             }
             romm::logDebug("Frame " + std::to_string(gFrameCounter) +
                                " view=" + std::to_string(static_cast<int>(status.currentView)) +

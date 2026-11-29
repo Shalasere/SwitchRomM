@@ -1182,7 +1182,7 @@ static bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g
         g.fileId = bestId;
         g.sizeBytes = bestSize;
         g.downloadUrl = bestDownloadUrl;
-        logInfo("Selected file via files[] id=" + bestId + " name=" + bestName + " size=" + std::to_string(bestSize) +
+        logInfo("Primary file via files[] id=" + bestId + " name=" + bestName + " size=" + std::to_string(bestSize) +
                     " for " + g.title,
                 "API");
     } else {

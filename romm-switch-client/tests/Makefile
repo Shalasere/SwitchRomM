@@ -33,6 +33,7 @@ SOURCES := ../source/api.cpp \
            test_auth.cpp \
            test_pairing.cpp \
            test_planner.cpp \
+           test_filesystem.cpp \
            test_api_http.cpp \
            test_api_catch.cpp \
            test_downloader_plan.cpp \

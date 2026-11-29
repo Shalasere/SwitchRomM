@@ -29,6 +29,9 @@ std::string manifestToJson(const Manifest& m) {
     oss << "\"romm_id\":\"" << escapeJson(m.rommId) << "\",";
     oss << "\"file_id\":\"" << escapeJson(m.fileId) << "\",";
     oss << "\"fs_name\":\"" << escapeJson(m.fsName) << "\",";
+    if (!m.title.empty()) {
+        oss << "\"title\":\"" << escapeJson(m.title) << "\",";
+    }
     oss << "\"url\":\"" << escapeJson(m.url) << "\",";
     oss << "\"total_size\":" << static_cast<unsigned long long>(m.totalSize) << ",";
     oss << "\"part_size\":" << static_cast<unsigned long long>(m.partSize) << ",";
@@ -77,6 +80,7 @@ bool manifestFromJson(const std::string& json, Manifest& out, std::string& err) 
     getStr("romm_id", out.rommId);
     getStr("file_id", out.fileId);
     getStr("fs_name", out.fsName);
+    getStr("title", out.title);
     getStr("url", out.url);
     getNum("total_size", out.totalSize);
     getNum("part_size", out.partSize);

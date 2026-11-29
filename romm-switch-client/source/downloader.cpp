@@ -128,36 +128,6 @@ static void setDownloadFailureState(Status& status, bool failed, const std::stri
     postWorkerEvent(status, WorkerEvent{WorkerEventType::DownloadFailureState, failed, message});
 }
 
-// Sanitize a string for filesystem use; strip disallowed chars and optionally shorten later.
-static std::string safeName(const std::string& in) {
-    std::string out;
-    out.reserve(in.size());
-    for (unsigned char c : in) {
-        if (c >= 32 && c < 127 && c != '/' && c != '\\' && c != ':') {
-            out.push_back(static_cast<char>(c));
-        }
-    }
-    if (out.empty()) {
-        out = "rom";
-    }
-    return out;
-}
-
-static std::string romFolderName(const Game& g) {
-    std::string idSafe = safeName(!g.id.empty() ? g.id : g.fileId);
-    if (idSafe.empty() && !g.fsName.empty()) {
-        idSafe = safeName(g.fsName);
-    }
-    if (idSafe.empty()) {
-        idSafe = "rom";
-    }
-    std::string titleSafe = safeName(g.title);
-    if (titleSafe.empty()) {
-        return idSafe;
-    }
-    return titleSafe + "_" + idSafe;
-}
-
 struct PreflightInfo {
     bool supportsRanges{false};
     uint64_t contentLength{0};
@@ -215,7 +185,8 @@ static Manifest buildManifestFor(const Game& g, uint64_t totalSize, uint64_t par
     Manifest m;
     m.rommId = g.id;
     m.fileId = g.fileId;
-    m.fsName = g.fsName.empty() ? safeName(g.title) : g.fsName;
+    m.fsName = g.fsName.empty() ? safePathComponent(g.title) : g.fsName;
+    m.title = g.title;
     m.url = g.downloadUrl;
     m.totalSize = totalSize;
     m.partSize = partSize == 0 ? totalSize : partSize;
@@ -340,7 +311,7 @@ static bool preflight(const std::string& url, const std::string& authorization, 
         } else if (code == 403) {
             info.error += ": access denied; check account permissions and token scopes";
         } else if (code == 404) {
-            info.error += ": file endpoint not found; check the server URL and rescan the ROM";
+            info.error += ": file not found on the server; rescan the library in RomM";
         }
         return false;
     }
@@ -770,20 +741,11 @@ static std::string sanitizeRelativePath(const std::string& rel) {
 static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status, const Config& cfg) {
     std::string auth = authorizationForUrl(cfg, g.downloadUrl);
     const uint64_t downloadedBeforeFile = status.totalDownloadedBytes.load();
-    std::string platformSlug = g.platformSlug.empty() ? "unknown" : g.platformSlug;
-    std::string platSafe = safeName(platformSlug);
-    std::string romSafe = safeName(!g.id.empty() ? g.id : g.fileId);
-    std::string fileSafe = safeName(g.fileId);
-    if (romSafe.empty()) {
-        romSafe = "rom";
-    }
-    if (fileSafe.empty()) {
-        fileSafe = "file";
-    }
+    const std::string fileSafe = safePathComponent(g.fileId);
     // Final outputs live under <downloadDir>/<platform>/<title__id.ext>
-    std::string baseDir = cfg.downloadDir + "/" + platSafe + "/" + romFolderName(g);
+    std::string baseDir = romFinalDir(cfg, g);
     ensureDirectory(baseDir);
-    std::string idSuffix = safeName(!g.id.empty() ? g.id : g.fileId);
+    std::string idSuffix = safePathComponent(!g.id.empty() ? g.id : g.fileId);
     if (idSuffix.size() > 8) {
         idSuffix = idSuffix.substr(0, 8);
     }
@@ -824,7 +786,7 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         }
     }
     // Temps live under <downloadDir>/temp/<platform>/<romId>/<fileId>/...
-    std::string tempRoot = cfg.downloadDir + "/temp/" + platSafe + "/" + romSafe + "/" + fileSafe;
+    std::string tempRoot = romTempDir(cfg, g) + "/" + fileSafe;
     ensureDirectory(tempRoot);
 
     // free space check for full ROM upfront (best effort)
@@ -843,9 +805,9 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         return false;
     }
 
-    std::string tmpName = safeName(g.title);
+    std::string tmpName = safePathComponent(g.title);
     if (tmpName.empty() && !g.fsName.empty()) {
-        tmpName = safeName(g.fsName);
+        tmpName = safePathComponent(g.fsName);
     }
     if (tmpName.size() > 12) {
         tmpName = tmpName.substr(0, 12);
@@ -1177,7 +1139,7 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         status.lastDownloadError.clear();
         status.lastDownloadFailed.store(false);
     }
-    logLine("Download complete: " + g.title);
+    logLine("File complete: " + (g.fsName.empty() ? g.title : g.fsName));
     return true;
 }
 
@@ -1203,6 +1165,12 @@ static bool downloadBundle(const DownloadBundle& bundle, Status& status, const C
         return false;
     }
     status.currentDownloadFileCount.store(b.files.size());
+    Game romIdentity;
+    romIdentity.id = b.romId;
+    romIdentity.title = b.title;
+    romIdentity.platformSlug = b.platformSlug;
+    // Until every file is finished the ROM must not look complete, even across restarts.
+    markDownloadInProgress(cfg, romIdentity);
     bool ok = true;
     for (size_t i = 0; i < b.files.size(); ++i) {
         const auto& f = b.files[i];
@@ -1219,6 +1187,11 @@ static bool downloadBundle(const DownloadBundle& bundle, Status& status, const C
             ok = false;
             break;
         }
+    }
+    if (ok) {
+        clearDownloadInProgress(cfg, romIdentity);
+        logLine("Download complete: " + b.title + " (" + std::to_string(b.files.size()) + " file" +
+                (b.files.size() == 1 ? "" : "s") + ")");
     }
     return ok;
 }
@@ -1442,6 +1415,7 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
         qi.game.id = m.rommId;
         qi.game.fileId = m.fileId;
         qi.game.fsName = m.fsName;
+        qi.game.title = m.title.empty() ? m.fsName : m.title;
         qi.game.downloadUrl = m.url;
         qi.game.sizeBytes = m.totalSize;
         qi.game.platformSlug = found.platformSlug;

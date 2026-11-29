@@ -18,6 +18,7 @@ struct Manifest {
     std::string rommId;
     std::string fileId;
     std::string fsName;
+    std::string title; // optional: display title (absent in older manifests)
     std::string url;
     uint64_t totalSize{0};
     uint64_t partSize{0};
