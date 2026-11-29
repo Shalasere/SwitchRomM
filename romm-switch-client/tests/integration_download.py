@@ -105,6 +105,23 @@ def run_case(binary, mode):
                 folder.mkdir(parents=True)
                 (folder / "small file.bin").write_bytes(SMALL)
                 (folder / "large.bin").write_bytes(LARGE)
+            if mode in ("tempcomplete", "stalemanifest"):
+                # Temp layout written by the downloader: temp/<platform>/<romId>/<fileId>/<title>_<romId>.tmp
+                part_dir = pathlib.Path(tmp) / "temp" / "test" / "13" / "10" / "Fixture_13.tmp"
+                part_dir.mkdir(parents=True)
+                if mode == "tempcomplete":
+                    # Every byte already downloaded; only finalize was interrupted.
+                    total, data = len(LARGE), LARGE
+                else:
+                    # Parts from an older, different server file must never be reused.
+                    total, data = len(LARGE) + 1000, b"\xaa" * len(LARGE)
+                (part_dir / "00.part").write_bytes(data)
+                url = f"http://127.0.0.1:{server.server_port}/api/roms/10/files/content/large.bin"
+                (part_dir / "manifest.json").write_text(json.dumps({
+                    "romm_id": "13", "file_id": "10", "fs_name": "large.bin", "url": url,
+                    "total_size": total, "part_size": total,
+                    "parts": [{"index": 0, "size": total, "sha256": ""}],
+                }))
             result = subprocess.run([
                 str(binary), f"http://127.0.0.1:{server.server_port}", tmp,
                 "failure" if mode in expected else ("basic" if mode == "basic" else "success"), expected.get(mode, ""),
@@ -120,6 +137,12 @@ def run_case(binary, mode):
                     assert all(path == "/api/roms/13" for _, path, _ in requests), requests
                 if mode == "head405":
                     assert any(method == "GET" and r == "bytes=0-0" for method, _, r in requests)
+                large_body_gets = [r for m, path, r in requests
+                                   if m == "GET" and path.endswith("/large.bin") and r != "bytes=0-0"]
+                if mode == "tempcomplete":
+                    assert not large_body_gets, requests
+                if mode == "stalemanifest":
+                    assert large_body_gets, requests
                 if mode == "disconnect":
                     assert interrupted
                     assert any(r and r != "bytes=0-0" for _, _, r in requests), requests
@@ -132,5 +155,6 @@ def run_case(binary, mode):
 
 if __name__ == "__main__":
     binary = pathlib.Path(sys.argv[1]).resolve()
-    for mode in ("bundle", "basic", "external", "existing", "head405", "disconnect", "refresh", "401", "403", "404"):
+    for mode in ("bundle", "basic", "external", "existing", "head405", "disconnect", "refresh",
+                 "tempcomplete", "stalemanifest", "401", "403", "404"):
         run_case(binary, mode)

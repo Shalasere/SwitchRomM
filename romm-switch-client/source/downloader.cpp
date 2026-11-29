@@ -25,6 +25,7 @@
 #include <mutex>
 #include <atomic>
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <chrono>
@@ -148,6 +149,34 @@ static std::string httpErrorMessage(int code) {
 
 static bool isHttpStatusError(const std::string& err, int code) {
     return err.rfind("HTTP status " + std::to_string(code), 0) == 0;
+}
+
+// Size of a finished output: a regular file, or a FAT32 split folder of two-digit parts (00, 01, ...).
+// Returns 0 when missing or unreadable.
+static uint64_t outputSizeOnDisk(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) {
+        const auto size = std::filesystem::file_size(path, ec);
+        return ec ? 0 : static_cast<uint64_t>(size);
+    }
+    if (!std::filesystem::is_directory(path, ec)) {
+        return 0;
+    }
+    uint64_t total = 0;
+    for (std::filesystem::directory_iterator it(path, ec); !ec && it != std::filesystem::directory_iterator();
+         it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        std::error_code fileEc;
+        if (name.size() != 2 || !std::isdigit(static_cast<unsigned char>(name[0])) ||
+            !std::isdigit(static_cast<unsigned char>(name[1])) || !it->is_regular_file(fileEc)) {
+            continue;
+        }
+        const auto size = it->file_size(fileEc);
+        if (!fileEc) {
+            total += static_cast<uint64_t>(size);
+        }
+    }
+    return ec ? 0 : total;
 }
 
 struct PreflightInfo {
@@ -792,18 +821,13 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     }
     std::filesystem::path finalPath = std::filesystem::path(baseDir) / std::filesystem::path(relOut);
     ensureDirectory(finalPath.parent_path().string());
-    // If the final path already exists and matches expected size, treat as complete.
-    if (spec && spec->sizeBytes > 0) {
-        std::error_code sizeEc;
-        if (std::filesystem::exists(finalPath, sizeEc) && std::filesystem::is_regular_file(finalPath, sizeEc)) {
-            uint64_t existing = static_cast<uint64_t>(std::filesystem::file_size(finalPath, sizeEc));
-            if (!sizeEc && existing == spec->sizeBytes) {
-                logLine("Skipping existing complete file " + finalPath.string());
-                status.totalDownloadedBytes.fetch_add(existing);
-                status.currentDownloadedBytes.store(existing);
-                return true;
-            }
-        }
+    // If the final output already exists with the expected size, treat it as complete. FAT32
+    // split outputs are a folder of 00, 01, ... parts, so sum those.
+    if (spec && spec->sizeBytes > 0 && outputSizeOnDisk(finalPath) == spec->sizeBytes) {
+        logLine("Skipping existing complete file " + finalPath.string());
+        status.totalDownloadedBytes.fetch_add(spec->sizeBytes);
+        status.currentDownloadedBytes.store(spec->sizeBytes);
+        return true;
     }
     // Temps live under <downloadDir>/temp/<platform>/<romId>/<fileId>/...
     std::string tempRoot = romTempDir(cfg, g) + "/" + fileSafe;
@@ -1143,11 +1167,17 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
         return false;
     }
 
-    // Avoid overwriting an existing file/dir by disambiguating if path already exists.
+    // finalPath is inside this ROM's own folder, so anything already there under the same name is
+    // an earlier incomplete or outdated copy of this file. Replace it: a renamed duplicate
+    // ("name.nsp.<id>") is not recognised by DBI or emulators and leaves the stale copy behind.
     std::error_code finalEc;
     if (std::filesystem::exists(finalPath, finalEc)) {
-        std::string suffix = idSuffix.empty() ? "dup" : idSuffix;
-        finalPath += ("." + suffix);
+        logLine("Replacing existing output " + finalPath.string());
+        std::filesystem::remove_all(finalPath, finalEc);
+        if (finalEc) {
+            setDownloadFailureState(status, true, "Cannot replace existing file: " + finalEc.message());
+            return false;
+        }
     }
     logLine("Finalize: moving temp to " + finalPath.string());
     bool okFinal = finalizeParts(tmpDir, finalPath.string());
