@@ -57,6 +57,7 @@ extern "C" void stbi_image_free(void* retval_from_stbi_load);
 #include "romm/queue_store.hpp"
 #include "romm/speed_test.hpp"
 #include "romm/text.hpp"
+#include "romm/ui/bitmap_font.hpp"
 
 using romm::Config;
 using romm::decodeUtf8;
@@ -65,6 +66,8 @@ using romm::foldUtf8ToAscii;
 using romm::humanSize;
 using romm::normalizeSearchText;
 using romm::Status;
+using romm::ui::drawText;
+using romm::ui::loadHd44780Font;
 
 static Status::View gLastLoggedView = Status::View::ERROR;
 static int gRomsDebugFrames = 0;
@@ -147,133 +150,6 @@ struct ScrollHold {
     int repeats{0};
 };
 
-struct Glyph {
-    uint8_t rows[7];
-};
-
-// 5x7 uppercase/digits/space. Each byte uses lower 5 bits for pixels.
-static const Glyph kFont[37] = {
-    /* Space */ {{0, 0, 0, 0, 0, 0, 0}},
-    /* 0 */ {{0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
-    /* 1 */ {{0x04, 0x0C, 0x14, 0x04, 0x04, 0x04, 0x1F}},
-    /* 2 */ {{0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}},
-    /* 3 */ {{0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E}},
-    /* 4 */ {{0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}},
-    /* 5 */ {{0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}},
-    /* 6 */ {{0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}},
-    /* 7 */ {{0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}},
-    /* 8 */ {{0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}},
-    /* 9 */ {{0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}},
-    /* A */ {{0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
-    /* B */ {{0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
-    /* C */ {{0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}},
-    /* D */ {{0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}},
-    /* E */ {{0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}},
-    /* F */ {{0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}},
-    /* G */ {{0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E}},
-    /* H */ {{0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
-    /* I */ {{0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}},
-    /* J */ {{0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C}},
-    /* K */ {{0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}},
-    /* L */ {{0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
-    /* M */ {{0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}},
-    /* N */ {{0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}},
-    /* O */ {{0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
-    /* P */ {{0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
-    /* Q */ {{0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}},
-    /* R */ {{0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
-    /* S */ {{0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}},
-    /* T */ {{0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
-    /* U */ {{0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
-    /* V */ {{0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}},
-    /* W */ {{0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11}},
-    /* X */ {{0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}},
-    /* Y */ {{0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}},
-    /* Z */ {{0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}},
-};
-
-// Punctuation glyphs (5x7)
-static const Glyph kEqGlyph = {{0x00, 0x00, 0x0E, 0x00, 0x0E, 0x00, 0x00}};
-static const Glyph kDotGlyph = {{0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}};
-static const Glyph kColonGlyph = {{0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00}};
-static const Glyph kPercentGlyph = {{0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03}}; // from HD44780
-static const Glyph kBangGlyph = {{0x04, 0x04, 0x04, 0x04, 0x00, 0x00, 0x04}};
-static const Glyph kQuestionGlyph = {{0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04}};
-static const Glyph kSlashGlyph = {{0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00}};
-static const Glyph kPlusGlyph = {{0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00}};
-static const Glyph kMinusGlyph = {{0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}};
-static const Glyph kStarGlyph = {{0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00}};
-static const Glyph kHashGlyph = {{0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A}};
-static const Glyph kDollarGlyph = {{0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04}};
-static const Glyph kLParenGlyph = {{0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02}};
-static const Glyph kRParenGlyph = {{0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08}};
-static const Glyph kCommaGlyph = {{0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08}};
-// Latin capital/lowercase O with macron (Ō/ō) for Okami label
-static const Glyph kOMacron = {{0x1F, 0x0E, 0x11, 0x11, 0x11, 0x11, 0x0E}};
-static const Glyph komacron = {{0x1F, 0x0E, 0x11, 0x11, 0x11, 0x11, 0x0E}}; // same 5x7 shape at this size
-static std::array<Glyph, 192> gHdFont{};
-static bool gHdFontLoaded = false;
-static size_t gHdFontCount = 0;
-
-static bool loadHd44780Font() {
-    FILE* f = fopen("romfs:/HD44780_font.txt", "rb");
-    if (!f) {
-        return false;
-    }
-    std::string contents;
-    char buf[4096];
-    size_t n = 0;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
-        contents.append(buf, n);
-    }
-    fclose(f);
-    // Start parsing after the fontdata declaration to avoid comments like "[cursor]".
-    size_t startPos = contents.find("fontdata");
-    if (startPos == std::string::npos) {
-        startPos = 0;
-    }
-    std::istringstream lines(contents.substr(startPos));
-    std::string line;
-    size_t idx = 0;
-    while (std::getline(lines, line) && idx < gHdFont.size()) {
-        // Expect lines like: [  0,   0,   0,   0,   0,   0,   0, ],
-        auto lb = line.find('[');
-        auto rb = line.find(']');
-        if (lb == std::string::npos || rb == std::string::npos || rb <= lb + 1) {
-            continue;
-        }
-        std::string inside = line.substr(lb + 1, rb - lb - 1);
-        std::istringstream ss(inside);
-        int val = 0;
-        int row = 0;
-        Glyph g{};
-        while (ss >> val) {
-            if (row < 7) {
-                g.rows[row] = static_cast<uint8_t>(val & 0x1F);
-            }
-            row++;
-            if (ss.peek() == ',') {
-                ss.get();
-            }
-        }
-        if (row >= 7) {
-            gHdFont[idx] = g;
-            idx++;
-        }
-    }
-    gHdFontCount = idx;
-    // Require a reasonable number of glyphs (at least the basic ASCII printable set).
-    if (idx >= 96 && idx <= gHdFont.size()) {
-        gHdFontLoaded = true;
-        romm::logLine("Loaded HD44780 font from romfs (" + std::to_string(idx) + " glyphs)");
-        return true;
-    }
-    gHdFontLoaded = false;
-    gHdFontCount = 0;
-    romm::logLine("HD44780 font present but invalid glyph count (" + std::to_string(idx) + "); using built-in glyphs.");
-    return false;
-}
-
 static const char* romFilterLabel(romm::RomFilter f) {
     switch (f) {
         case romm::RomFilter::All:
@@ -344,147 +220,6 @@ static bool promptSearchQuery(std::string& query) {
     }
     query = buf;
     return true;
-}
-
-static const Glyph& glyphFor(char c) {
-    // Custom markers first.
-    if (c == '\x01') {
-        return kOMacron; // Ō/ō marker
-    }
-
-    unsigned char uc = static_cast<unsigned char>(c);
-    if (gHdFontLoaded && uc >= 32) {
-        size_t idx = uc - 32;
-        if (idx < gHdFontCount) {
-            return gHdFont[idx];
-        }
-    }
-    if (c == ' ') {
-        return kFont[0];
-    }
-    if (c == '=') {
-        return kEqGlyph;
-    }
-    if (c == '.') {
-        return kDotGlyph;
-    }
-    if (c == ':') {
-        return kColonGlyph;
-    }
-    if (c == '%') {
-        return kPercentGlyph;
-    }
-    if (c == '!') {
-        return kBangGlyph;
-    }
-    if (c == '?') {
-        return kQuestionGlyph;
-    }
-    if (c == '/') {
-        return kSlashGlyph;
-    }
-    if (c == '+') {
-        return kPlusGlyph;
-    }
-    if (c == '-') {
-        return kMinusGlyph;
-    }
-    if (c == '*') {
-        return kStarGlyph;
-    }
-    if (c == '#') {
-        return kHashGlyph;
-    }
-    if (c == '$') {
-        return kDollarGlyph;
-    }
-    if (c == '(') {
-        return kLParenGlyph;
-    }
-    if (c == ')') {
-        return kRParenGlyph;
-    }
-    if (c == ',') {
-        return kCommaGlyph;
-    }
-    if (c == '\x01') {
-        return kOMacron; // marker for Ō/ō
-    }
-    if (c >= '0' && c <= '9') {
-        return kFont[1 + (c - '0')];
-    }
-    if (c >= 'A' && c <= 'Z') {
-        return kFont[11 + (c - 'A')];
-    }
-    if (c >= 'a' && c <= 'z') {
-        return kFont[11 + (c - 'a')];
-    }
-    return kFont[0];
-}
-
-static void drawText(SDL_Renderer* r, int x, int y, const std::string& txt, SDL_Color color, int scale = 2) {
-    SDL_SetRenderDrawColor(r, color.r, color.g, color.b, color.a);
-    const int inset = scale * 4; // extra inset to protect left-most column
-    const int spacing = scale;   // tight spacing between glyphs
-    int cursor = x + inset;
-    // Normalize UTF-8 to our glyph set:
-    // - preserve Ō/ō via marker 0x01
-    // - fold common accented Latin chars to ASCII
-    // - replace unknown codepoints with '?'
-    std::string norm;
-    norm.reserve(txt.size());
-    for (size_t i = 0; i < txt.size();) {
-        uint32_t cp = 0;
-        if (!decodeUtf8(txt, i, cp)) {
-            break;
-        }
-
-        // Direct macron codepoints (Ō/ō)
-        if (cp == 0x014C || cp == 0x014D) {
-            norm.push_back('\x01');
-            continue;
-        }
-
-        // O/o followed by combining macron
-        if (cp == 'O' || cp == 'o') {
-            size_t peek = i;
-            uint32_t nextCp = 0;
-            if (decodeUtf8(txt, peek, nextCp) && nextCp == 0x0304) {
-                i = peek; // consume combining mark
-                norm.push_back('\x01');
-                continue;
-            }
-            norm.push_back(static_cast<char>(cp));
-            continue;
-        }
-
-        if (cp < 0x80) {
-            norm.push_back(static_cast<char>(cp));
-            continue;
-        }
-
-        if (cp >= 0x0300 && cp <= 0x036F) {
-            // Unattached combining mark.
-            continue;
-        }
-
-        char mapped = foldCodepointToAscii(cp);
-        norm.push_back(mapped != 0 ? mapped : '?');
-    }
-    for (char c : norm) {
-        const Glyph& g = glyphFor(c);
-        cursor += spacing;
-        for (int row = 0; row < 7; ++row) {
-            uint8_t bits = g.rows[row];
-            for (int col = 0; col < 5; ++col) {
-                if (bits & (1 << (4 - col))) {
-                    SDL_Rect px{cursor + col * scale, y + row * scale, scale, scale};
-                    SDL_RenderFillRect(r, &px);
-                }
-            }
-        }
-        cursor += 5 * scale + spacing;
-    }
 }
 
 // Render the current view (header/footer + body) based on shared Status state.
