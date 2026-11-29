@@ -1,7 +1,10 @@
 #pragma once
 
 #include "romm/account.hpp"
+#include "romm/app/diagnostics.hpp"
+#include "romm/app/download_queue.hpp"
 #include "romm/app/rom_browser.hpp"
+#include "romm/app/updater_flow.hpp"
 #include "romm/config.hpp"
 #include "romm/session.hpp"
 #include "romm/status.hpp"
@@ -24,6 +27,9 @@ struct App {
     ui::RenderState render;
 
     RomBrowser browser;
+    QueueEnrichment enrichment;
+    ServerProbeWorker serverProbe;
+    Updater updater;
 
     bool running{true};
     // Download folder, platform preferences, manifests and the saved queue have been loaded.
