@@ -91,7 +91,9 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             bundle.files.push_back(std::move(spec));
         }
     } else if (bundle.mode == "bundle_best") {
-        // Group by parent directory (if provided), pick the best-scoring group, download all files in that group.
+        // Group by top-level subfolder (if provided), pick the best-scoring group, download all files in that
+        // group. Files at the ROM's root mean the folder itself is the game (e.g. a PS3 PS3_DISC.SFB beside
+        // PS3_GAME/), so its whole tree is one group.
         struct Group {
             std::vector<RomFile> files;
             int bestScore{std::numeric_limits<int>::min()};
@@ -118,13 +120,15 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             }
             return sc;
         };
+        auto topDir = [](const std::string& path) {
+            auto slash = path.find_first_of("/\\");
+            return (slash == std::string::npos) ? std::string() : toLowerStr(path.substr(0, slash));
+        };
+        const bool rootHasFiles =
+            std::any_of(gameFiles.begin(), gameFiles.end(), [&](const RomFile& rf) { return topDir(rf.path).empty(); });
         std::map<std::string, Group> groups;
         for (const auto& rf : gameFiles) {
-            std::string dir = rf.path;
-            auto slash = dir.find_last_of("/\\");
-            dir = (slash == std::string::npos) ? std::string() : dir.substr(0, slash);
-            dir = toLowerStr(dir);
-            Group& ggrp = groups[dir];
+            Group& ggrp = groups[rootHasFiles ? std::string() : topDir(rf.path)];
             ggrp.files.push_back(rf);
             ggrp.totalSize += rf.sizeBytes;
             ggrp.bestScore = std::max(ggrp.bestScore, scoreFile(rf));

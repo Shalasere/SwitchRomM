@@ -78,3 +78,42 @@ TEST_CASE("Shipped romfs platform preferences parse with per-platform rules") {
     REQUIRE(prefs.bySlug.at("switch").mode == "single_best");
     REQUIRE(prefs.bySlug.size() > 10);
 }
+
+TEST_CASE("Bundle planner keeps a flat multi-disc set under its plain file names") {
+    romm::Game game;
+    game.platformSlug = "psx";
+    game.files = {file("1", "Fear Effect (USA) (Disc 1).chd", 300, "Fear Effect (USA) (Disc 1).chd"),
+                  file("2", "Fear Effect (USA) (Disc 2).chd", 200, "Fear Effect (USA) (Disc 2).chd"),
+                  file("3", "Fear Effect (USA).m3u", 124, "Fear Effect (USA).m3u")};
+    const auto plan = romm::buildBundleFromGame(game, romm::defaultPlatformPrefs());
+    REQUIRE(plan.files.size() == 3);
+    for (const auto& f : plan.files) {
+        REQUIRE(f.relativePath == f.name);
+    }
+}
+
+TEST_CASE("Bundle planner keeps a nested folder game whole when its root has files") {
+    romm::Game game;
+    game.platformSlug = "ps3";
+    game.files = {file("1", "PS3_DISC.SFB", 10, "PS3_DISC.SFB"),
+                  file("2", "EBOOT.BIN", 500, "PS3_GAME/USRDIR/EBOOT.BIN"),
+                  file("3", "DEMOINTRO.PAM", 20, "PS3_GAME/USRDIR/MOVIES/NTSC/DEMOINTRO.PAM"),
+                  file("4", "DEMOINTRO.PAM", 30, "PS3_GAME/USRDIR/MOVIES/PAL/DEMOINTRO.PAM")};
+    auto prefs = romm::defaultPlatformPrefs();
+    prefs.bySlug["ps3"].mode = "bundle_best";
+    const auto plan = romm::buildBundleFromGame(game, prefs);
+    REQUIRE(plan.files.size() == 4);
+    REQUIRE(plan.totalSize() == 560);
+    REQUIRE(plan.files[2].relativePath == "PS3_GAME/USRDIR/MOVIES/NTSC/DEMOINTRO.PAM");
+    REQUIRE(plan.files[3].relativePath == "PS3_GAME/USRDIR/MOVIES/PAL/DEMOINTRO.PAM");
+}
+
+TEST_CASE("All files mode keeps nested relative paths") {
+    romm::Game game;
+    game.files = {file("1", "game.iso", 100, "game.iso"), file("2", "disc2.iso", 200, "extra/disc2.iso")};
+    auto prefs = romm::defaultPlatformPrefs();
+    prefs.defaultMode = "all_files";
+    const auto plan = romm::buildBundleFromGame(game, prefs);
+    REQUIRE(plan.files.size() == 2);
+    REQUIRE(plan.files[1].relativePath == "extra/disc2.iso");
+}
