@@ -3,6 +3,7 @@
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
 #include "romm/job_manager.hpp"
+#include "romm/app/rom_list.hpp"
 #include "romm/models.hpp"
 #include "romm/status.hpp"
 
@@ -11,8 +12,8 @@
 #include <unordered_map>
 #include <vector>
 
-// Browsing the library: the platform list, each platform's ROM list (fetched page by page in the
-// background and cached), and the ROM list's search, filter and sort.
+// Browsing the library: the platform list, and each platform's ROM list, fetched page by page in
+// the background, cached, and searched on the server for large platforms.
 namespace romm {
 
 struct App;
@@ -122,17 +123,6 @@ struct RemoteSearch {
     }
 };
 
-// Search titles and on-disk completion, cached per source list so typing a search or changing
-// the filter does not redo them for every ROM.
-struct RomListIndex {
-    std::vector<std::string> normalizedTitles;
-    uint64_t titlesRevision{0};
-    bool titlesFromRemote{false};
-    std::unordered_map<std::string, bool> completedById;
-    uint64_t completionRevision{0};
-    bool completionFromRemote{false};
-};
-
 struct RomBrowser {
     LatestJobWorker<PlatformListRequest, PlatformListResult> platformJobs;
     uint64_t platformGeneration{0};
@@ -175,20 +165,7 @@ void abandonLibraryRequests(App& app);
 // Drop all loaded and cached ROM lists (after a server or account change).
 void forgetLoadedRoms(App& app);
 
-// ROM list options.
-void cycleRomFilter(App& app);
-void cycleRomSort(App& app);
+// Minus on ROMS: edit the search text. Large platforms are searched on the server.
 void editRomSearch(App& app);
-
-// Filters other than All depend on download state, so queue changes require a rebuild.
-inline bool romFilterNeedsQueueState(RomFilter filter) {
-    return filter != RomFilter::All;
-}
-
-// Rebuild status.roms (the filtered, sorted list on screen) from its source list.
-// Caller must hold status.mutex.
-void rebuildVisibleRomsLocked(App& app, bool resetSelection);
-// Rebuild the visible list if its source, options or (for state filters) the queue changed.
-void refreshVisibleRomsIfStale(App& app);
 
 } // namespace romm
