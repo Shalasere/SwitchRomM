@@ -1,5 +1,6 @@
 #include "romm/logger.hpp"
 #include "romm/filesystem.hpp"
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <cctype>
@@ -73,8 +74,8 @@ static void logInternal(LogLevel level, const std::string& tag, const std::strin
     std::string line = "[" + tag + "] " + msg;
     // Write to stdio (nxlink), debug SVC, and append to sdmc log file
     // stdout/nxlink + debug monitor
-    std::cout << line << std::endl;
-    printf("%s\n", line.c_str());
+    // One write per line; separate cout/printf calls duplicated and interleaved output.
+    std::fputs((line + "\n").c_str(), stdout);
     svcOutputDebugString(line.c_str(), line.size());
     if (!gLogReady) {
         return;

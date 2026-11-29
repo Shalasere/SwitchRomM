@@ -270,6 +270,7 @@ static bool parsePartIndex(const std::string& name, int& outIdx) {
 // Preflight: try HEAD first; if it fails or is rejected, fall back to Range: 0-0 GET.
 static bool preflight(const std::string& url, const std::string& authorization, int timeoutSec, PreflightInfo& info) {
     info = {};
+    std::string lastBody; // start of the last response body, for error diagnosis
     auto doRequest = [&](const std::string& method, bool addRange00, int& outCode,
                          ParsedHttpResponse& outParsed) -> bool {
         outCode = 0;
@@ -296,6 +297,7 @@ static bool preflight(const std::string& url, const std::string& authorization, 
         }
         outParsed = tx.parsed;
         outCode = outParsed.statusCode;
+        lastBody = tx.body.substr(0, 160);
         if (outCode >= 300 && outCode < 400 && !outParsed.location.empty()) {
             logLine("Redirect not supported (" + std::to_string(outCode) + ") to " + outParsed.location);
         }
@@ -325,6 +327,13 @@ static bool preflight(const std::string& url, const std::string& authorization, 
     }
     if (!(code == 200 || code == 206)) {
         logLine("Preflight Range GET returned HTTP " + std::to_string(code));
+        if (!lastBody.empty()) {
+            std::string snippet;
+            for (char c : lastBody) {
+                snippet += (c >= 32 && c < 127) ? c : ' ';
+            }
+            logLine("Preflight response body: " + snippet);
+        }
         info.error = "Preflight HTTP " + std::to_string(code);
         if (code == 401) {
             info.error += ": authentication failed; check API_TOKEN or username/password";

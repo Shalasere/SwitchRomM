@@ -1,6 +1,7 @@
 #include <switch.h>
-#if __has_include(<switch/nxlink.h>)
-#include <switch/nxlink.h>
+// libnx declares nxlinkStdio() in switch/runtime/nxlink.h (already pulled in by switch.h).
+#if __has_include(<switch/runtime/nxlink.h>)
+#include <switch/runtime/nxlink.h>
 #define HAS_NXLINK 1
 #else
 #define HAS_NXLINK 0
@@ -3326,6 +3327,7 @@ int main(int argc, char** argv) {
                 status.netBusy = false;
                 status.netBusyWhat.clear();
                 if (result->ok) {
+                    romm::logLine("Platforms loaded: " + std::to_string(result->platforms.size()));
                     status.platforms = std::move(result->platforms);
                     status.platformsReady = true;
                     status.validHost = true;
@@ -3333,6 +3335,7 @@ int main(int argc, char** argv) {
                     status.selectedPlatformIndex = 0;
                     status.currentView = Status::View::PLATFORMS;
                 } else {
+                    romm::logLine("Platform load failed: " + result->error);
                     status.lastError = result->error;
                     status.lastErrorInfo = result->info;
                     status.currentView = Status::View::ACCOUNT;
