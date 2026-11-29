@@ -4,11 +4,11 @@ Two things here:
 - `hello-switch/`: minimal libnx sample to check your devkitPro setup.
 - `romm-switch-client/`: SDL2/libnx RomM downloader (the one you want).
 
-## Candidate update (0.2.9)
+## Candidate update (0.3.0)
 
-Fixes downloads on current RomM (per-file content route), adds bearer-token auth and planner/preflight fixes. See [the November update notes](docs/UPDATE-2026-11.md). `API_TOKEN` takes precedence over username/password; use a raw token without the `Bearer` prefix.
+Device pairing with browser approval/QR, token-code exchange and the account/session architecture are described in [the 0.3.0 architecture notes](docs/ACCOUNT-ARCHITECTURE.md). Earlier API/download fixes are covered in [the November update notes](docs/UPDATE-2026-11.md). `API_TOKEN` takes precedence over username/password; use a raw token without the `Bearer` prefix.
 
-Host checks: run `make`, `./romm_tests` and `make integration` from `romm-switch-client/tests/`. Integration requires Python 3, pkg-config and host libcurl development files. GitHub Actions also defines a pinned devkitPro NRO build.
+Host checks: run `make`, `./romm_tests`, `make integration`, and `make integration-pairing` from `romm-switch-client/tests/`. Integration requires Python 3, pkg-config and host libcurl development files. GitHub Actions also defines a pinned devkitPro NRO build.
 
 ## Toolchain (Windows / devkitPro MSYS)
 1) Install devkitPro from https://devkitpro.org.  

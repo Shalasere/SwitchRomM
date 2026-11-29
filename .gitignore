@@ -20,3 +20,7 @@ romm-switch-client/romfs/*
 !romm-switch-client/romfs/.gitkeep
 romm-switch-client/tests/host_download
 romm-switch-client/tests/live_server
+**/auth.json
+**/auth.json.tmp
+romm-switch-client/tests/host_pairing
+**/auth.json.bak

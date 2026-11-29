@@ -35,6 +35,7 @@ struct ParsedHttpResponse {
 bool parseHttpResponseHeaders(const std::string& headerBlock, ParsedHttpResponse& out, std::string& err);
 
 struct HttpRequestOptions {
+    std::string requestBody; // Optional request payload; lifetime spans the transaction.
     int timeoutSec{0};
     bool keepAlive{false};
     bool decodeChunked{true};

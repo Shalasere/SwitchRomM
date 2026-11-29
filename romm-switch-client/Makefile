@@ -28,7 +28,7 @@ ROMFS       := romfs
 
 APP_TITLE   := RomM Switch Client
 APP_AUTHOR  := Shalasere
-APP_VERSION := 0.2.9
+APP_VERSION := 0.3.0
 ICON        := assets/icon.jpg
 
 CURL_CONFIG ?= $(DEVKITPRO)/portlibs/switch/bin/curl-config

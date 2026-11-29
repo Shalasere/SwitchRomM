@@ -662,6 +662,9 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, reqHeaders.head);
     }
 
+    // Handles can be reused: clear the previous payload before setting method/body.
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDS, nullptr);
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(0));
     curl_easy_setopt(easy, CURLOPT_NOBODY, 0L);
     curl_easy_setopt(easy, CURLOPT_HTTPGET, 0L);
     curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, nullptr);
@@ -671,6 +674,11 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
     } else if (method == "GET") {
         curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
     } else {
+        curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, method.c_str());
+    }
+    if (!options.requestBody.empty() || method == "POST" || method == "PUT" || method == "PATCH") {
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, options.requestBody.data());
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(options.requestBody.size()));
         curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, method.c_str());
     }
     return true;

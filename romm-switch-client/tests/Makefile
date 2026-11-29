@@ -13,6 +13,10 @@ CXXFLAGS ?= -std=c++17 -Wall -Wextra -I../include -I../tests/include -DUNIT_TEST
 
 TARGET := romm_tests
 SOURCES := ../source/api.cpp \
+           ../source/account.cpp \
+           ../source/account_store.cpp \
+           ../source/pairing.cpp \
+           ../source/server_url.cpp \
            ../source/planner.cpp \
            ../source/platform_prefs.cpp \
            ../source/config.cpp \
@@ -27,6 +31,7 @@ SOURCES := ../source/api.cpp \
            ../tests/downloader_stubs.cpp \
            test_api.cpp \
            test_auth.cpp \
+           test_pairing.cpp \
            test_planner.cpp \
            test_api_http.cpp \
            test_api_catch.cpp \
@@ -73,3 +78,11 @@ integration: host_download
 live_server: $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(HOST_HEADERS)
 	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(shell pkg-config --libs libcurl)
 
+PAIRING_SOURCES := ../source/account.cpp ../source/account_store.cpp ../source/pairing.cpp ../source/server_url.cpp \
+                   ../source/api.cpp ../source/http_common.cpp host_pairing.cpp logger_stub.cpp
+host_pairing: $(PAIRING_SOURCES) $(HOST_HEADERS)
+	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(PAIRING_SOURCES) $(shell pkg-config --libs libcurl)
+
+.PHONY: integration-pairing
+integration-pairing: host_pairing
+	python3 integration_pairing.py ./host_pairing

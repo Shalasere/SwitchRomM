@@ -33,6 +33,9 @@ extern "C" void stbi_image_free(void* retval_from_stbi_load);
 #endif
 
 #include "romm/config.hpp"
+#include "romm/account.hpp"
+#include "romm/account_screen.hpp"
+#include "romm/session.hpp"
 #include "romm/status.hpp"
 #include "romm/api.hpp"
 #include "romm/filesystem.hpp"
@@ -124,6 +127,8 @@ static const char* viewName(Status::View v) {
             return "DIAGNOSTICS";
         case Status::View::UPDATER:
             return "UPDATER";
+        case Status::View::ACCOUNT:
+            return "ACCOUNT";
         default:
             return "UNKNOWN";
     }
@@ -662,6 +667,25 @@ static const char* romSortLabel(romm::RomSort s) {
     }
 }
 
+static bool promptAccountText(const char* title, const char* guide, std::string& value) {
+    SwkbdConfig keyboard;
+    if (R_FAILED(swkbdCreate(&keyboard, 0))) {
+        return false;
+    }
+    swkbdConfigMakePresetDefault(&keyboard);
+    swkbdConfigSetHeaderText(&keyboard, title);
+    swkbdConfigSetGuideText(&keyboard, guide);
+    swkbdConfigSetInitialText(&keyboard, value.c_str());
+    char text[512] = {};
+    Result result = swkbdShow(&keyboard, text, sizeof(text));
+    swkbdClose(&keyboard);
+    if (R_FAILED(result)) {
+        return false;
+    }
+    value = text;
+    return true;
+}
+
 static bool promptSearchQuery(std::string& query) {
     SwkbdConfig kbd;
     if (R_FAILED(swkbdCreate(&kbd, 0))) {
@@ -824,7 +848,8 @@ static void drawText(SDL_Renderer* r, int x, int y, const std::string& txt, SDL_
 
 // Render the current view (header/footer + body) based on shared Status state.
 // Views: PLATFORMS, ROMS, DETAIL, QUEUE, DOWNLOADING, ERROR, DIAGNOSTICS.
-static void renderStatus(SDL_Renderer* renderer, const Status& status, const Config& config) {
+static void renderStatus(SDL_Renderer* renderer, const Status& status, const Config& config,
+                         const romm::AccountSnapshot& account) {
     if (!renderer) {
         return;
     }
@@ -1150,6 +1175,9 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
             case Status::View::UPDATER:
                 romm::logLine("View: UPDATER");
                 break;
+            case Status::View::ACCOUNT:
+                romm::logLine("View: ACCOUNT");
+                break;
             default:
                 break;
         }
@@ -1190,6 +1218,7 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
             SDL_SetRenderDrawColor(renderer, 90, 0, 0, 255);
             headerBar = {150, 20, 20, 255};
             break;
+        case Status::View::ACCOUNT:
         case Status::View::DIAGNOSTICS:
             SDL_SetRenderDrawColor(renderer, 30, 70, 40, 255);
             headerBar = {40, 120, 70, 255};
@@ -1921,6 +1950,12 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
         drawText(renderer, box.x + 16, y, ellipsize(snap.lastError.empty() ? "(none)" : snap.lastError, 64), sub, 2);
         y += 24;
         drawText(renderer, box.x + 16, box.y + box.h - 52, "A=export summary to log  B=back  R=refresh probe", fg, 2);
+    } else if (snap.view == Status::View::ACCOUNT) {
+        header = "ACCOUNT";
+        romm::drawAccountScreen(renderer, account,
+                                [&](int x, int y, const std::string& text, SDL_Color color, int scale) {
+                                    drawText(renderer, x, y, text, color, scale);
+                                });
     } else if (snap.view == Status::View::UPDATER) {
         header = "UPDATER";
         SDL_Color fg{255, 255, 255, 255};
@@ -2093,7 +2128,7 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
 
     switch (snap.view) {
         case Status::View::PLATFORMS:
-            controls = "A=open platform B=back Y=queue R=diagnostics L=updater Plus=exit D-Pad=scroll hold";
+            controls = "A=open Y=queue Minus=account R=diagnostics L=updater Plus=exit D-Pad=scroll";
             break;
         case Status::View::ROMS:
             controls = "A=details B=back Y=queue Minus=search DPad L/R=filter/sort";
@@ -2114,8 +2149,11 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
         case Status::View::DOWNLOADING:
             controls = snap.burnInMode ? "R=burn-in off B=back Plus=exit" : "R=burn-in B=back Plus=exit";
             break;
+        case Status::View::ACCOUNT:
+            controls = "A=pair Y=enter code X=sign out L=server B=cancel/back Plus=exit";
+            break;
         case Status::View::ERROR:
-            controls = "B=exit Plus=exit";
+            controls = "Minus=account B=exit Plus=exit";
             break;
         case Status::View::DIAGNOSTICS:
             controls = "A=export summary B=back R=refresh Plus=exit";
@@ -2262,6 +2300,26 @@ int main(int argc, char** argv) {
     constexpr size_t kRemoteSearchThreshold = 1200;
     constexpr size_t kRemoteSearchLimit = 250;
     Config config;
+    romm::SessionConfig session;
+    romm::AccountController account;
+    std::string accountError;
+    bool configReady = false, storageInitialized = false;
+
+    struct PlatformRequest {
+        Config config;
+        uint64_t generation{0};
+    };
+
+    struct PlatformResult {
+        uint64_t generation{0};
+        bool ok{false};
+        std::vector<romm::Platform> platforms;
+        std::string error;
+        romm::ErrorInfo info;
+    };
+
+    romm::LatestJobWorker<PlatformRequest, PlatformResult> platformJobs;
+    uint64_t platformGeneration = 0;
     Status status;
     {
         std::lock_guard<std::mutex> lock(status.mutex);
@@ -2290,6 +2348,7 @@ int main(int argc, char** argv) {
     bool remoteSearchInFlight = false;
 
     struct PendingRomFetch {
+        Config config;
         enum class Mode { Probe, Page } mode{Mode::Page};
         std::string pid;
         std::string slug;
@@ -2319,6 +2378,7 @@ int main(int argc, char** argv) {
     };
 
     struct PendingRemoteSearch {
+        Config config;
         std::string pid;
         std::string query;
         size_t limit{kRemoteSearchLimit};
@@ -2334,6 +2394,7 @@ int main(int argc, char** argv) {
     };
 
     struct DiagProbeReq {
+        Config config;
         uint64_t generation{0};
     };
 
@@ -2345,6 +2406,7 @@ int main(int argc, char** argv) {
     };
 
     struct UpdateCheckReq {
+        Config config;
         uint64_t generation{0};
     };
 
@@ -2359,6 +2421,7 @@ int main(int argc, char** argv) {
     };
 
     struct UpdateDownloadReq {
+        Config config;
         uint64_t generation{0};
         std::string url;
         std::string outPath;
@@ -2408,6 +2471,7 @@ int main(int argc, char** argv) {
 
     // Background ROM fetch logic: main thread submits requests and applies results via poll.
     auto runRomFetch = [&](const PendingRomFetch& req) -> RomFetchResult {
+        const Config& config = req.config;
         RomFetchResult out;
         out.req = req;
         std::string err;
@@ -2512,6 +2576,7 @@ int main(int argc, char** argv) {
     };
 
     auto runRemoteSearch = [&](const PendingRemoteSearch& req) -> RemoteSearchResult {
+        const Config& config = req.config;
         RemoteSearchResult out;
         out.req = req;
         std::string err;
@@ -2526,7 +2591,7 @@ int main(int argc, char** argv) {
         return out;
     };
 
-    auto runDiagProbe = [&]() -> DiagProbeResult {
+    auto runDiagProbe = [&](const Config& config) -> DiagProbeResult {
         DiagProbeResult out;
         std::string body;
         std::string err;
@@ -2744,6 +2809,7 @@ int main(int argc, char** argv) {
     };
 
     auto submitRomFetch = [&](PendingRomFetch req, const char* busyWhat, bool startNewGeneration) {
+        req.config = session.snapshot();
         {
             std::lock_guard<std::mutex> lock(status.mutex);
             if (startNewGeneration) {
@@ -2764,6 +2830,7 @@ int main(int argc, char** argv) {
     };
 
     auto submitRemoteSearch = [&](PendingRemoteSearch req) {
+        req.config = session.snapshot();
         {
             std::lock_guard<std::mutex> lock(status.mutex);
             remoteSearchGeneration++;
@@ -2779,6 +2846,7 @@ int main(int argc, char** argv) {
 
     auto submitDiagnosticsProbe = [&]() {
         DiagProbeReq req{};
+        req.config = session.snapshot();
         {
             std::lock_guard<std::mutex> lock(status.mutex);
             status.diagnosticsProbeGeneration++;
@@ -2797,6 +2865,7 @@ int main(int argc, char** argv) {
 
     auto submitUpdateCheck = [&]() {
         UpdateCheckReq req{};
+        req.config = session.snapshot();
         {
             std::lock_guard<std::mutex> lock(status.mutex);
             updateGeneration++;
@@ -2813,6 +2882,7 @@ int main(int argc, char** argv) {
 
     auto submitUpdateDownload = [&]() {
         UpdateDownloadReq req{};
+        req.config = session.snapshot();
         const std::string updateDir = romm::computeUpdateDirFromDownloadDir(config.downloadDir);
         romm::ensureDirectory(updateDir);
         const std::string defaultStagedPath = romm::defaultStagedUpdatePath(updateDir);
@@ -2842,14 +2912,32 @@ int main(int argc, char** argv) {
         updateDownloadJobs.submit(req);
     };
 
+    platformJobs.start([](const PlatformRequest& req) {
+        PlatformResult result;
+        result.generation = req.generation;
+        result.ok = romm::fetchPlatformList(req.config, result.platforms, result.error, &result.info);
+        return result;
+    });
+    auto submitPlatforms = [&]() {
+        ++platformGeneration;
+        {
+            std::lock_guard<std::mutex> lock(status.mutex);
+            status.netBusy = true;
+            status.netBusyWhat = "Connecting to RomM...";
+            status.netBusySinceMs = SDL_GetTicks();
+        }
+        platformJobs.submit({session.snapshot(), platformGeneration});
+    };
+
     romFetchJobs.start(runRomFetch);
     remoteSearchJobs.start(runRemoteSearch, 120);
     diagProbeJobs.start([&](const DiagProbeReq& req) -> DiagProbeResult {
-        DiagProbeResult out = runDiagProbe();
+        DiagProbeResult out = runDiagProbe(req.config);
         out.generation = req.generation;
         return out;
     });
     updateCheckJobs.start([&](const UpdateCheckReq& req) -> UpdateCheckResult {
+        const Config& config = req.config;
         UpdateCheckResult out;
         out.generation = req.generation;
         std::string err;
@@ -2905,6 +2993,7 @@ int main(int argc, char** argv) {
         return out;
     });
     updateDownloadJobs.start([&](const UpdateDownloadReq& req) -> UpdateDownloadResult {
+        const Config& config = req.config;
         UpdateDownloadResult out;
         out.generation = req.generation;
         out.outPath = req.outPath;
@@ -3105,16 +3194,14 @@ int main(int argc, char** argv) {
     appletSetMediaPlaybackState(true);
     romm::logLine("Auto-sleep disabled; media playback state set to keep screen on.");
 
-    if (!romm::loadConfig(config, cfgError, &cfgErrInfo)) {
-        {
-            std::lock_guard<std::mutex> lock(status.mutex);
-            status.currentView = Status::View::ERROR;
-            status.lastError = cfgError;
-            status.lastErrorInfo = cfgErrInfo.code == romm::ErrorCode::None
-                                       ? romm::classifyError(cfgError, romm::ErrorCategory::Config)
-                                       : cfgErrInfo;
-        }
-        romm::logLine(cfgError);
+    configReady = romm::loadConfig(config, cfgError, &cfgErrInfo);
+    account.restore(config, accountError);
+    session.replace(config);
+    gCoverLoader.start(fetchCoverData);
+    if (!configReady && config.serverUrl.empty()) {
+        std::lock_guard<std::mutex> lock(status.mutex);
+        status.currentView = Status::View::ACCOUNT;
+        status.platformPrefs = romm::defaultPlatformPrefs();
     } else {
         romm::setLogLevelFromString(config.logLevel);
         romm::logLine("Config loaded.");
@@ -3195,25 +3282,67 @@ int main(int argc, char** argv) {
         } else {
             persistQueueState();
         }
-        std::string err;
-        romm::ErrorInfo errInfo;
-        if (!romm::fetchPlatforms(config, status, err, &errInfo)) {
-            {
-                std::lock_guard<std::mutex> lock(status.mutex);
-                status.currentView = Status::View::ERROR;
-                status.lastError = err;
-                status.lastErrorInfo = errInfo.code == romm::ErrorCode::None
-                                           ? romm::classifyError(err, romm::ErrorCategory::Network)
-                                           : errInfo;
-            }
-            romm::logLine("Failed to fetch platforms: " + err);
+        storageInitialized = true;
+        if (account.snapshot().signedIn || (configReady && !account.explicitlySignedOut())) {
+            submitPlatforms();
+        } else {
+            status.currentView = Status::View::ACCOUNT;
         }
-        // Start cover loader once config is available.
-        gCoverLoader.start(fetchCoverData);
     }
 
     // Main loop: poll input -> update state -> render current view
     while (running && appletMainLoop()) {
+        const uint64_t accountNow = static_cast<uint64_t>(armTicksToNs(armGetSystemTick()) / 1000000ULL);
+        account.tick(accountNow);
+        if (auto credential = account.takeCredential()) {
+            config.serverUrl = credential->serverUrl;
+            config.apiToken = credential->accessToken;
+            config.username.clear();
+            config.password.clear();
+            session.replace(config);
+            platformRomsCache.clear();
+            remoteSearchGames.clear();
+            remoteSearchActive = false;
+            status.roms.clear();
+            status.romsAll.clear();
+            status.romsRevision++;
+            status.romsAllRevision++;
+            if (!storageInitialized) {
+                romm::ensureDirectory(config.downloadDir);
+                status.platformPrefs = romm::defaultPlatformPrefs();
+                std::string error;
+                romm::loadPlatformPrefs(config.platformPrefsMode, config.platformPrefsPathSd,
+                                        config.platformPrefsPathRomfs, status.platformPrefs, error);
+                romm::loadLocalManifests(status, config, error);
+                romm::loadQueueState(status, config, error);
+                storageInitialized = true;
+            }
+            status.currentView = Status::View::PLATFORMS;
+            submitPlatforms();
+        }
+        if (auto result = platformJobs.pollResult()) {
+            if (result->generation == platformGeneration) {
+                std::lock_guard<std::mutex> lock(status.mutex);
+                status.netBusy = false;
+                status.netBusyWhat.clear();
+                if (result->ok) {
+                    status.platforms = std::move(result->platforms);
+                    status.platformsReady = true;
+                    status.validHost = true;
+                    status.validCredentials = true;
+                    status.selectedPlatformIndex = 0;
+                    status.currentView = Status::View::PLATFORMS;
+                } else {
+                    status.lastError = result->error;
+                    status.lastErrorInfo = result->info;
+                    status.currentView = Status::View::ACCOUNT;
+                    account.showError(result->info.category == romm::ErrorCategory::Auth
+                                          ? "RomM rejected the saved login. Press A to pair again."
+                                          : "Cannot connect to RomM. Check the server URL and connection.",
+                                      result->info.category == romm::ErrorCategory::Auth);
+                }
+            }
+        }
         // If a previous worker has finished, join and release it so we can start a fresh session.
         romm::reapDownloadWorkerIfDone();
         if (auto done = romFetchJobs.pollResult()) {
@@ -3606,6 +3735,80 @@ int main(int argc, char** argv) {
             if (act != romm::Action::None) {
                 romm::logDebug("Input action: " + std::to_string(static_cast<int>(act)), "INPUT");
             }
+            if (status.currentView == Status::View::ACCOUNT && act != romm::Action::Quit) {
+                auto ensureServer = [&]() {
+                    if (!config.serverUrl.empty()) {
+                        return true;
+                    }
+                    std::string url;
+                    if (!promptAccountText("RomM server", "Enter your RomM URL (https://...)", url)) {
+                        return false;
+                    }
+                    if (!romm::normalizeServerUrl(url, config.serverUrl)) {
+                        account.showError("Enter a valid RomM server URL.");
+                        return false;
+                    }
+                    return true;
+                };
+                const auto phase = account.snapshot().phase;
+                const bool pairingBusy = phase == romm::AccountSnapshot::Phase::Starting ||
+                                         phase == romm::AccountSnapshot::Phase::Waiting ||
+                                         phase == romm::AccountSnapshot::Phase::Exchanging;
+                if (act == romm::Action::Select && !pairingBusy && ensureServer()) {
+                    account.begin(config.serverUrl, accountNow);
+                } else if (act == romm::Action::OpenQueue && !pairingBusy && ensureServer()) {
+                    std::string code;
+                    if (promptAccountText(
+                            "Token pairing code",
+                            "Create a dedicated SwitchRomM token in RomM, then enter its 8-digit pairing code", code)) {
+                        account.exchange(config.serverUrl, code, accountNow);
+                    }
+                } else if (act == romm::Action::StartDownload) {
+                    std::string error;
+                    if (account.forget(config, error)) {
+                        session.replace(config);
+                        ++platformGeneration;
+                        platformRomsCache.clear();
+                        status.platforms.clear();
+                        status.roms.clear();
+                        status.romsAll.clear();
+                        status.romsRevision++;
+                        status.romsAllRevision++;
+                    } else {
+                        account.showError(error);
+                    }
+                } else if (act == romm::Action::OpenUpdater) {
+                    if (!status.downloadQueue.empty()) {
+                        account.showError("Clear the pending download queue before changing servers.");
+                    } else {
+                        std::string url = config.serverUrl, normalized;
+                        if (promptAccountText("RomM server", "Enter the server URL (https://...)", url)) {
+                            if (!romm::normalizeServerUrl(url, normalized)) {
+                                account.showError("Enter a valid RomM server URL.");
+                            } else if (normalized != config.serverUrl) {
+                                std::string error;
+                                if (!account.selectServer(config, normalized, error)) {
+                                    account.showError(error);
+                                    continue;
+                                }
+                                session.replace(config);
+                                platformRomsCache.clear();
+                                status.platforms.clear();
+                                status.roms.clear();
+                                status.romsAll.clear();
+                                status.romsRevision++;
+                                status.romsAllRevision++;
+                            }
+                        }
+                    }
+                } else if (act == romm::Action::Back) {
+                    account.cancel();
+                    if (!status.platforms.empty()) {
+                        status.currentView = Status::View::PLATFORMS;
+                    }
+                }
+                continue;
+            }
             switch (act) {
                 case romm::Action::Quit:
                     running = false;
@@ -3963,6 +4166,23 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case romm::Action::OpenSearch: {
+                    if ((status.currentView == Status::View::PLATFORMS || status.currentView == Status::View::ERROR ||
+                         status.currentView == Status::View::DIAGNOSTICS) &&
+                        !status.downloadWorkerRunning.load()) {
+                        ++platformGeneration;
+                        ++status.romFetchGeneration;
+                        ++remoteSearchGeneration;
+                        ++status.diagnosticsProbeGeneration;
+                        status.diagnosticsProbeInFlight = false;
+                        romFetchJobs.clearPending();
+                        remoteSearchJobs.clearPending();
+                        status.netBusy = false;
+                        status.netBusyWhat.clear();
+                        remoteSearchInFlight = false;
+                        status.currentView = Status::View::ACCOUNT;
+                        viewChangedThisFrame = true;
+                        break;
+                    }
                     // Minus: ROM search (ROMS view) OR queue delete (QUEUE view when reorder-active).
                     {
                         bool didDelete = false;
@@ -4312,7 +4532,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        renderStatus(renderer, status, config);
+        renderStatus(renderer, status, config, account.snapshot());
 
         // Lightweight frame log for early frames to catch exit path
         if (gFrameCounter < 5) {
@@ -4337,6 +4557,8 @@ exit_app:
     if (speedTestThread.joinable()) {
         speedTestThread.join();
     }
+    account.shutdown();
+    platformJobs.stop();
     romFetchJobs.stop();
     remoteSearchJobs.stop();
     diagProbeJobs.stop();

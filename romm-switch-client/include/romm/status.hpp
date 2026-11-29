@@ -51,7 +51,8 @@ struct Status {
         ERROR,
         DOWNLOADING,
         DIAGNOSTICS,
-        UPDATER
+        UPDATER,
+        ACCOUNT
     } currentView{View::PLATFORMS};
 
     // Data loaded from API
