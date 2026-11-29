@@ -227,3 +227,21 @@ TEST_CASE("DetailedRom skips a missing DLC file but keeps the game") {
     REQUIRE(game.files.size() == 1);
     REQUIRE(game.files[0].id == "1");
 }
+
+TEST_CASE("DetailedRom keeps the largest .xci/.nsp as primary regardless of extension case") {
+    romm::Config cfg;
+    cfg.serverUrl = "https://romm.example";
+    romm::Game game;
+    game.id = "7";
+    std::string err;
+    REQUIRE(romm::parseDetailedRomTest(cfg, R"({"files":[
+        {"id":1,"file_name":"GAME.XCI","file_size_bytes":4000},
+        {"id":2,"file_name":"update.nsp","file_size_bytes":100},
+        {"id":3,"file_name":"manual.pdf","file_size_bytes":9000}
+    ]})",
+                                       game, err));
+    REQUIRE(game.files.size() == 3);
+    REQUIRE(game.fileId == "1");
+    REQUIRE(game.fsName == "GAME.XCI");
+    REQUIRE(game.sizeBytes == 4000);
+}

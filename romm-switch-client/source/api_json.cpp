@@ -269,6 +269,11 @@ std::string missingFilesMessage(const std::string& firstName, size_t count) {
 
 // The single file treated as "the ROM" when no bundle applies: the largest .xci/.nsp if there
 // is one, otherwise the largest file.
+bool isPreferredFile(const std::string& fileName) {
+    const std::string lower = toLowerAscii(fileName);
+    return lower.size() >= 4 && (lower.rfind(".xci") != std::string::npos || lower.rfind(".nsp") != std::string::npos);
+}
+
 struct PrimaryFile {
     std::string name;
     std::string id;
@@ -276,11 +281,8 @@ struct PrimaryFile {
     uint64_t size{0};
 
     void consider(const RomFile& file) {
-        const std::string lower = toLowerAscii(file.name);
-        const bool preferred =
-            lower.size() >= 4 && (lower.rfind(".xci") != std::string::npos || lower.rfind(".nsp") != std::string::npos);
-        const bool currentPreferred =
-            !name.empty() && (name.rfind(".xci") != std::string::npos || name.rfind(".nsp") != std::string::npos);
+        const bool preferred = isPreferredFile(file.name);
+        const bool currentPreferred = !name.empty() && isPreferredFile(name);
         const bool better = preferred ? (!currentPreferred || file.sizeBytes > size)
                                       : (name.empty() || (!currentPreferred && file.sizeBytes > size));
         if (better) {
