@@ -3123,6 +3123,8 @@ int main(int argc, char** argv) {
         const bool hashMismatch = !req.expectedSha256.empty() && actualSha256 != req.expectedSha256;
         if (req.expectedSha256.empty()) {
             romm::logLine("Update asset has no published SHA-256; checked size and NRO header only.");
+        } else if (!hashMismatch) {
+            romm::logLine("Update SHA-256 verified: " + actualSha256);
         }
 
         // Basic sanity check: NRO magic.
