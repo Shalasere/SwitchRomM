@@ -1,8 +1,9 @@
 #pragma once
 
 // Files on the SD card for downloads, shared by the download worker: temp part files and their
-// manifest, free-space checks, and moving a finished download into place. No network code, so
-// the host tests can exercise it directly.
+// manifest, free-space checks, and moving a finished download into place. No network code; the
+// only Switch-specific call (setting the archive bit) is behind __SWITCH__, so the host tests
+// compile and exercise this file directly.
 
 #include "romm/config.hpp"
 #include "romm/manifest.hpp"

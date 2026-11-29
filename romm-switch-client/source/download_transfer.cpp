@@ -28,7 +28,7 @@ constexpr double kBytesPerMiB = 1024.0 * 1024.0;
 // open at a time and re-checking free space whenever a new part starts.
 class PartWriter {
 public:
-    PartWriter(const StreamRequest& req) : req_(req) {}
+    explicit PartWriter(const StreamRequest& req) : req_(req) {}
 
     ~PartWriter() { close(); }
 
