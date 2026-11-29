@@ -809,16 +809,6 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     std::string tempRoot = romTempDir(cfg, g) + "/" + fileSafe;
     ensureDirectory(tempRoot);
 
-    // free space check for full ROM upfront (best effort)
-    uint64_t freeBytes = 0;
-    if (!ensureFreeSpace(baseDir, g.sizeBytes, &freeBytes)) {
-        std::string msg = "Not enough free space (need " + std::to_string(g.sizeBytes) + " bytes + margin, have " +
-                          std::to_string(freeBytes) + ")";
-        logLine(msg + " for " + g.title);
-        setDownloadFailureState(status, true, msg);
-        return false;
-    }
-
     if (g.downloadUrl.empty()) {
         logLine("No download URL for " + g.title);
         setDownloadFailureState(status, true, "No download URL");
@@ -893,8 +883,15 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     bool needRewrite = true;
     if (haveManifest) {
         // Reuse only if consistent with current download parameters.
-        if (manifestCompatible(manifest, g, totalSize, partSize) && manifest.failureReason.empty()) {
+        const bool compatible = manifestCompatible(manifest, g, totalSize, partSize);
+        if (compatible && manifest.failureReason.empty()) {
             needRewrite = false;
+        } else if (!compatible) {
+            // The server's file changed (size, part layout or IDs): old parts belong to different
+            // bytes and must not be joined with new data.
+            logLine("Temp data for " + g.title + " no longer matches the server file; starting over");
+            removeDirRecursive(tmpDir);
+            ensureDirectory(tmpDir);
         }
     }
     if (needRewrite) {
@@ -924,6 +921,17 @@ static bool downloadOneFile(Game g, const DownloadFileSpec* spec, Status& status
     logLine("Resume plan: valid=" + std::to_string(resumePlan.validParts.size()) + " partial=" +
             std::to_string(resumePlan.partialIndex) + " bytesHave=" + std::to_string(resumePlan.bytesHave) +
             " bytesNeed=" + std::to_string(resumePlan.bytesNeed));
+    // Free-space check (best effort) for the bytes still to download; finalize renames in place.
+    {
+        uint64_t freeBytes = 0;
+        if (!ensureFreeSpace(baseDir, resumePlan.bytesNeed, &freeBytes)) {
+            std::string msg = "Not enough free space (need " + std::to_string(resumePlan.bytesNeed) +
+                              " bytes + margin, have " + std::to_string(freeBytes) + ")";
+            logLine(msg + " for " + g.title);
+            setDownloadFailureState(status, true, msg);
+            return false;
+        }
+    }
     // Drop any invalid parts so we never append onto bad data.
     for (int idx : resumePlan.invalidParts) {
         std::string p = tmpDir + "/";

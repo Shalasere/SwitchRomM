@@ -8,6 +8,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 
 namespace romm {
@@ -219,6 +220,10 @@ bool hasTerminalHistoryMatch(const std::vector<QueueItem>& history, const QueueI
 
 bool saveQueueState(const Status& status, std::string& outError, const std::string& path) {
     outError.clear();
+    // The UI thread and the download worker both save; serialize snapshot + write so an
+    // older snapshot can never land after a newer one.
+    static std::mutex saveMutex;
+    std::lock_guard<std::mutex> saveLock(saveMutex);
 
     std::vector<QueueItem> snapshot;
     {
@@ -235,6 +240,7 @@ bool saveQueueState(const Status& status, std::string& outError, const std::stri
     const std::filesystem::path statePath(path);
     if (snapshot.empty()) {
         std::filesystem::remove(statePath, ec); // best effort clear stale queue snapshot
+        std::filesystem::remove(path + ".tmp", ec);
         return true;
     }
 
@@ -247,15 +253,29 @@ bool saveQueueState(const Status& status, std::string& outError, const std::stri
         }
     }
 
+    // Write a complete temp file, then swap it in. Horizon's rename will not replace an existing
+    // file, so the old snapshot is removed first; loadQueueState falls back to the temp file if
+    // the app stops between the two steps.
     const std::string payload = queueToJson(snapshot);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        outError = "Failed to open queue state file for write: " + path;
-        return false;
+    const std::string tmpPath = path + ".tmp";
+    {
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            outError = "Failed to open queue state file for write: " + tmpPath;
+            return false;
+        }
+        out << payload;
+        out.flush();
+        if (!out.good()) {
+            outError = "Failed writing queue state file: " + tmpPath;
+            return false;
+        }
     }
-    out << payload;
-    if (!out.good()) {
-        outError = "Failed writing queue state file: " + path;
+    std::filesystem::remove(statePath, ec);
+    ec.clear();
+    std::filesystem::rename(tmpPath, statePath, ec);
+    if (ec) {
+        outError = "Failed to replace queue state file: " + path + " err=" + ec.message();
         return false;
     }
     return true;
@@ -265,6 +285,10 @@ bool loadQueueState(Status& status, const Config& cfg, std::string& outError, co
     outError.clear();
 
     std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        // A save may have stopped after removing the old snapshot but before renaming the new one.
+        in.open(path + ".tmp", std::ios::binary);
+    }
     if (!in) {
         return true; // no snapshot yet
     }

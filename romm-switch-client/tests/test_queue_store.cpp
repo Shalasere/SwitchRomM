@@ -140,3 +140,42 @@ TEST_CASE("queue store load skips duplicates only for terminal history states") 
     std::error_code ec;
     fs::remove_all(tempDir, ec);
 }
+
+TEST_CASE("queue store replaces the snapshot and recovers an interrupted swap") {
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::current_path() / "tmp_queue_store_swap";
+    const fs::path queuePath = tempDir / "queue_state.json";
+    fs::create_directories(tempDir);
+
+    romm::Status st;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.downloadQueue.push_back(makeQueueItem("100", "First", "switch", "first.xci"));
+    }
+    std::string err;
+    REQUIRE(romm::saveQueueState(st, err, queuePath.string()));
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.downloadQueue.push_back(makeQueueItem("101", "Second", "switch", "second.xci"));
+    }
+    // A second save must replace the existing file (no overwrite-rename assumptions).
+    REQUIRE(romm::saveQueueState(st, err, queuePath.string()));
+    REQUIRE_FALSE(fs::exists(tempDir / "queue_state.json.tmp"));
+
+    // Simulate a stop between "remove old" and "rename new": only the .tmp remains.
+    fs::rename(queuePath, tempDir / "queue_state.json.tmp");
+    romm::Status loaded;
+    romm::Config cfg;
+    cfg.downloadDir = (tempDir / "downloads").string();
+    REQUIRE(romm::loadQueueState(loaded, cfg, err, queuePath.string()));
+    REQUIRE(loaded.downloadQueue.size() == 2);
+
+    // An empty queue clears both files so nothing stale is restored later.
+    romm::Status empty;
+    REQUIRE(romm::saveQueueState(empty, err, queuePath.string()));
+    REQUIRE_FALSE(fs::exists(queuePath));
+    REQUIRE_FALSE(fs::exists(tempDir / "queue_state.json.tmp"));
+
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+}
