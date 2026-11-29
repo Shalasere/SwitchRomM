@@ -35,7 +35,7 @@ flowchart TD
 - `account_screen.hpp/.cpp`: SDL rendering from the token-free snapshot, using the existing text painter. QR encoding uses the MIT-licensed [Nayuki QR generator](https://github.com/nayuki/QR-Code-generator), with its license retained in the vendored C source/header. QR content is the verification URL with the public user code, never the secret polling code or access token.
 - `api.hpp/.cpp`: API declarations depend on models rather than the entire application `Status`. `fetchPlatformList` returns data; the old `fetchPlatforms(Status&)` function remains a compatibility adapter. Removed the process-global platform digest cache, which was not keyed by server/session.
 - `http_common.hpp/.cpp`: explicit request payload support, with payload/method state reset for curl handle reuse. Both pairing methods use this shared transport, including its TLS verification, response-size bound, cancellation and redirect policy.
-- `main.cpp`: composes the modules, applies successful credential handoffs, owns UI transitions and starts asynchronous platform loading. It no longer performs the initial platform fetch synchronously. Library/search caches are cleared after account changes. Downloads must be idle before opening Account; pending work blocks server changes.
+- `app/account_flow.cpp`: applies successful credential handoffs and handles the ACCOUNT view's actions; `app/rom_browser.cpp` loads platforms asynchronously and `main.cpp` only composes the modules. The initial platform fetch is not synchronous. Library/search caches are cleared after account changes. Downloads must be idle before opening Account; pending work blocks server changes.
 
 Account and platform workers shut down before the HTTP stack. Existing cover/download jobs retain their own copied configurations. `.env`/JSON compatibility remains, including anonymous access to explicitly configured public servers; a persisted sign-out suppresses automatic fallback to legacy credentials.
 
@@ -59,4 +59,4 @@ GitHub Actions defines host unit, download integration, pairing integration and 
 
 ## Remaining architectural work
 
-The legacy library/search/download orchestration and much of the SDL renderer remain in `main.cpp`; future changes can move them into controllers/presentation modules using the account boundary as the model. Save sync, firmware management, install reporting, multi-profile accounts, automatic server-token revocation and the forks' theme/carousel systems remain separate features. They are not prerequisites for browser-based pairing.
+Library, search and download orchestration now live in `source/app/` and the SDL renderer in `source/ui/`, following the account boundary as the model. Save sync, firmware management, install reporting, multi-profile accounts, automatic server-token revocation and the forks' theme/carousel systems remain separate features. They are not prerequisites for browser-based pairing.

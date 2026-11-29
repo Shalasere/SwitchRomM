@@ -4,7 +4,7 @@ Quick review of the C++17/libnx/SDL2 codebase: architecture, flows, risks, and p
 Last updated: 2026-02-11 (controls positional: A=Back/B=Select/Y=Queue/X=Start, Minus=Search, R=Diagnostics gate; revision-keyed ROM search/filter/sort index; diagnostics view/export; config schema_version migration support for JSON; per-file download HUD progress and queue failure retention summary; queue snapshot restore across restarts; worker->UI status event channel; UTF-8 title preservation with ASCII folding at render/search; free-space recheck on part rotation; resume contiguity enforced; title_id folders; chunked fail-fast; redirect logged with Location; speed test optional; FAT32 splitting toggle).
 
 ## Architecture snapshot
-- **Entry/UI**: `source/main.cpp` - SDL init, config load, API fetch, input handling, view transitions, rendering.
+- **Entry/UI**: `source/main.cpp` wires the app; `source/app/` - startup, config/storage load, background job polling, per-view input routing and view transitions; `source/ui/` - one drawer per view plus the frame renderer.
 - **State**: `include/romm/status.hpp` (UI/download state), `include/romm/models.hpp` (Platform/Game), `include/romm/config.hpp` (server/auth/download_dir/fat32_safe + parsed config schema version). Config keys in `docs/config.md`.
 - **Input**: `source/input.cpp` - SDL controller mapping reversed (A=Back, B=Select, Y=Queue, X=Start Downloads, Minus=Search, R=Diagnostics, Plus=Quit; positional mode) with debounce; raw JOY ignored. Controls in `docs/controls.md`.
 - **Data/API**: `source/api.cpp` - HTTP/HTTPS client path via shared transport, Basic auth, JSON via `mini/json.hpp`; fetches `/api/roms/{id}`, ingests full files[]; builds download URLs via `file_ids`; Range preflight; cover URLs encoded/absolutized; redirects logged with Location but not followed.
@@ -22,21 +22,23 @@ Last updated: 2026-02-11 (controls positional: A=Back/B=Select/Y=Queue/X=Start, 
 
 ## Issues (bugs/risks)
 Severity: [H]=High, [M]=Medium, [L]=Low. File refs approximate.
-- [H] Thread safety (`source/downloader.cpp`, `source/main.cpp`): `Status` shared; most hotspots now under mutex/snapshot, but watch for regressions. **Fix**: guard all non-atomic fields with `Status::mutex` or move to an event queue; keep counters atomic; snapshot under lock.
+- [H] Thread safety (`source/downloader.cpp`, `source/app/`): `Status` shared; most hotspots now under mutex/snapshot, but watch for regressions. **Fix**: guard all non-atomic fields with `Status::mutex` or move to an event queue; keep counters atomic; snapshot under lock.
 - [H] Resume integrity (`source/manifest.cpp`, `source/downloader.cpp`): contiguity enforced; validation still size-only (hashes TODO; server doesn't provide). **Fix**: add stronger validation (hash when feasible); keep manifest/platform slug consistent.
 - [H] HTTP robustness (`source/api.cpp`, `source/downloader.cpp`): unified libcurl transport now handles HTTP/HTTPS; streaming explicitly fails on chunked TE; redirects are not followed (logged with Location). **Fix**: decide on optional redirect-follow with safe auth rules and optional TLS policy controls (pinning/custom CA).
 - [M] Archive bit: best-effort for multi-part folders; single-part emits flat file. Residual risk: SD errors on finalize.
 - [M] Resume granularity (`source/downloader.cpp`): Size-only validation; only full parts resume; partials deleted. **Fix**: manifest with expected sizes/count (and optional checksum), allow mid-part resume once contiguous enforcement is in place.
 - [M] Error handling/retries (`source/downloader.cpp`): Limited retry/backoff; failures drop items and continue. **Fix**: bounded retries/backoff per ROM with user-visible status; keep failed item info in UI.
-- [M] UI feedback (`source/main.cpp` DOWNLOADING/QUEUE): Shows MBps and per-file bundle progress with retained recent failure summaries; still limited when stalled. **Fix**: show last range/error and better stalled-state messaging.
+- [M] UI feedback (`source/ui/downloading_view.cpp`, `source/ui/queue_view.cpp`): Shows MBps and per-file bundle progress with retained recent failure summaries; still limited when stalled. **Fix**: show last range/error and better stalled-state messaging.
 - [M] Free-space handling (`source/downloader.cpp`): Up-front and per-part checks are in place (best effort if statvfs unavailable); write errors surface to UI. **Fix**: optional hard-fail policy when free-space telemetry is unavailable.
 - [M] Config/auth (`include/romm/config.hpp`, `source/api.cpp`): Only Basic auth; `apiToken` unused; assumes `http://`. **Fix**: support token header, validate scheme/port; surface auth errors.
 - [L] Logging volume/threading: Debug-only heartbeats/file listings; rotation and mutexed sink are in place. Further tuning is optional (reduce sinks or verbosity).
-- [L] Structure/style (`source/main.cpp`): Large renderStatus and input switch mix concerns. **Fix**: split per-view render functions/controllers; wrap sockets/files in RAII.
+- [L] Structure/style: `main.cpp` has been split into `source/app/` and `source/ui/` (per-view drawers and input handlers). **Fix**: wrap remaining sockets/files in RAII.
 - [L] Data/UI fidelity: UTF-8 model title preservation now lands in model and folds at render/search; non-Latin scripts still fall back to `?` with the current bitmap glyph set. Cover loader remains latest-only (drops queued covers). **Fix**: add broader glyph coverage or optional TTF fallback; document latest-wins cover loader or add queue; add redirect follow/IPv6/trailer handling if needed. SPD speed test runs once at startup if URL set; optional.
 
 ## File notes
-- `source/main.cpp`: SDL lifecycle; config/API fetch; input loop maps Action -> state; revision-keyed ROM indexing (search/filter/sort) and diagnostics probe/export; renderStatus draws all views; download view shows global+per-file progress/failure; queue view shows completion and retained recent failures.
+- `source/main.cpp`: starts services, runs the frame loop (account, background jobs, input, render) and shuts down.
+- `source/app/`: `startup` (services, SDL), `app` (config/storage, polling, shutdown), `input_router` (Action -> state per view), `rom_browser`/`rom_list` (paged fetch, cache, remote search; revision-keyed search/filter/sort), `download_queue`, `updater_flow`, `diagnostics` (probe/export), `account_flow`.
+- `source/ui/`: `render` (snapshot, header/footer) and one `*_view.cpp` per view; download view shows global+per-file progress/failure; queue view shows completion and retained recent failures.
 - `source/input.cpp`: Controller mapping with debounce; ignores JOY events. SDL controls reversed A=Back, B=Select, Y=Queue view/add, X=Start Download, Minus=Search, R=Diagnostics, Plus=Quit (UI footers match mapping).
 - `source/api.cpp`: Shared transport (libcurl) for HTTP/HTTPS, Basic auth; parses platforms/ROMs; fetches DetailedRom files[]; builds download URLs via `file_ids`; cover/download URLs encoded/absolutized; redirects logged but not followed.
 - `source/downloader.cpp`: Background worker; parts at 0xFFFF0000 when `fat32_safe=true`, otherwise single-part; temp dir under `<download_dir>/temp/<platform>/<rom>/<file>/...`; skips complete parts; sequential per bundle; queue items removed on completion/failure; finalize renames `.part` to `00/01/...` and moves temp dir to `title_id` folder; sets concatenation/archive bit for multi-part; single-part rename has copy fallback; limited retries/backoff; chunked streaming rejected; redirects not followed.
@@ -46,8 +48,8 @@ Severity: [H]=High, [M]=Medium, [L]=Low. File refs approximate.
 - **Const-correctness**: Mostly fine; could increase const usage for helpers/params.
 - **Error handling**: Bool+string; fragile for HTTP/JSON. Consider richer error codes.
 - **Concurrency**: Needs synchronization (see above).
-- **Naming/clarity**: Generally clear; global debug counters could be scoped.
-- **Rendering**: `renderStatus` is large; split per view.
+- **Naming/clarity**: Generally clear; render-side caches and debug counters live in `ui::RenderState`.
+- **Rendering**: one drawer per view in `source/ui/`.
 
 ## Suggested next steps (roadmap)
 - **Thread safety**: Finish guarding all shared `Status` fields; consider an event queue for worker->UI updates; keep only counters atomic.
@@ -57,7 +59,7 @@ Severity: [H]=High, [M]=Medium, [L]=Low. File refs approximate.
 - **Covers/UI**: Keep async cover loading; placeholder when absent; avoid blocking render thread.
 - **Plutonium UI refactor**: Explore migrating SDL UI to Plutonium for cleaner view separation and Switch-native widgets, preserving current control mapping.
 - **Logging**: Add optional size cap/rotation; keep debug heartbeats behind log_level.
-- **Refactors**: Split `renderStatus` into per-view helpers; wrap sockets/files in RAII (helpers exist); keep controls fixed per `docs/controls.md`.
+- **Refactors**: Wrap sockets/files in RAII (helpers exist); keep controls fixed per `docs/controls.md`.
 
 ## Credits / Inspiration
 - Concepts and flow informed by the RomM muOS client: https://github.com/rommapp/muos-app

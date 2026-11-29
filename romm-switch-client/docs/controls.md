@@ -13,7 +13,7 @@ Current Nintendo-style mapping (code-level, see `source/input.cpp` and on-screen
 
 Diagnostics launch is intentionally restricted to PLATFORMS to keep ROM footer controls uncluttered.
 
-Mappings and UI hints are intended to stay in sync; if you change bindings in `source/input.cpp` or view gating in `source/main.cpp`, update these notes and footer hints accordingly.
+Mappings and UI hints are intended to stay in sync; if you change bindings in `source/input.cpp` or view gating in `source/app/input_router.cpp`, update these notes and footer hints accordingly.
 
 ## Account (0.3.0)
 
