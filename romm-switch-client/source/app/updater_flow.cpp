@@ -44,7 +44,6 @@ UpdateCheckResult checkLatestRelease(const UpdateCheckRequest& req) {
     HttpRequestOptions opt;
     opt.timeoutSec = requestTimeoutSec(req.config);
     opt.keepAlive = true;
-    opt.decodeChunked = true;
     opt.maxBodyBytes = kMaxReleaseJsonBytes;
     const std::vector<std::pair<std::string, std::string>> headers = {
         {"User-Agent", "romm-switch-client"},
@@ -54,7 +53,7 @@ UpdateCheckResult checkLatestRelease(const UpdateCheckRequest& req) {
     HttpTransaction tx;
     if (!httpRequestBuffered("GET", kUpdateLatestReleaseUrl, headers, opt, tx, err)) {
         out.error = err;
-        out.errorInfo = classifyError(err, ErrorCategory::Network);
+        out.errorInfo = tx.error;
         return out;
     }
     if (tx.parsed.statusCode != 200) {
@@ -166,7 +165,6 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
     HttpRequestOptions opt;
     opt.timeoutSec = requestTimeoutSec(req.config);
     opt.keepAlive = false;
-    opt.decodeChunked = true;
     opt.followRedirects = true;               // GitHub serves release assets from a CDN via redirect
     opt.maxBodyBytes = req.expectedSizeBytes; // never write more than the release says it is
     const std::vector<std::pair<std::string, std::string>> headers = {
@@ -178,6 +176,7 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
     bool writeFailed = false;
     ParsedHttpResponse parsed;
     std::string err;
+    ErrorInfo transport;
     const bool transferred = httpRequestStreamed(
         "GET", req.url, headers, opt, parsed,
         [&](const char* data, size_t n) -> bool {
@@ -191,7 +190,7 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
             bytes += static_cast<uint64_t>(n);
             return true;
         },
-        err);
+        err, &transport);
     // A full SD card can surface only when the buffered data is flushed at close.
     writeFailed = std::fclose(f) != 0 || writeFailed;
     out.bytes = bytes;
@@ -204,7 +203,8 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
     }
     if (!transferred) {
         out.error = err.empty() ? "Update download failed." : err;
-        out.errorInfo = classifyError(out.error, ErrorCategory::Network);
+        out.errorInfo =
+            transport.code != ErrorCode::None ? transport : classifyError(out.error, ErrorCategory::Network);
         removeQuietly(tmpPath);
         return out;
     }

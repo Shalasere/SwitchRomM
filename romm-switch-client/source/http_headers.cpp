@@ -141,12 +141,8 @@ bool parseHttpResponseHeaders(const std::string& headerBlock, ParsedHttpResponse
             out.contentLength = length;
         } else if (key == "content-range") {
             parseContentRange(value, out);
-        } else if (key == "transfer-encoding" && valueLower.find("chunked") != std::string::npos) {
-            out.chunked = true;
         } else if (key == "accept-ranges" && valueLower.find("bytes") != std::string::npos) {
             out.acceptRanges = true;
-        } else if (key == "connection" && valueLower.find("close") != std::string::npos) {
-            out.connectionClose = true;
         } else if (key == "location") {
             out.location = value;
         } else if (key == "etag") {

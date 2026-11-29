@@ -14,6 +14,7 @@ struct HttpResponse {
     int statusCode = 0;
     std::string statusText;
     std::string headersRaw;
+    std::string location; // redirect target, if any
     std::string body;
 };
 
@@ -41,15 +42,5 @@ bool fetchBinary(const Config& cfg, const std::string& url, std::string& outData
 // cancel (optional): checked between retries and passed to the transfer, so a stop request ends the call promptly.
 bool enrichGameWithFiles(const Config& cfg, Game& g, std::string& outError, ErrorInfo* outInfo = nullptr,
                          std::atomic<bool>* cancel = nullptr);
-// Shared URL parser (http:// and https://).
-bool parseHttpUrl(const std::string& url, std::string& host, std::string& portStr, std::string& path, std::string& err);
-// Exposed for tests and downloader reuse.
-bool decodeChunkedBody(const std::string& body, std::string& decoded);
-
-#ifdef UNIT_TEST
-// Test helper: parse a raw HTTP response string and stream its body to a sink.
-bool httpRequestStreamMock(const std::string& rawResponse, HttpResponse& resp,
-                           const std::function<bool(const char*, size_t)>& onData, std::string& err);
-#endif
 
 } // namespace romm

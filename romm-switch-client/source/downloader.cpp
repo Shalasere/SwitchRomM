@@ -456,7 +456,7 @@ private:
             req.totalSize = totalSize_;
             req.partSize = partSize_;
             req.tmpDir = tmpDir_;
-            if (streamDownload(req, status_, cfg_, gCtx.stopRequested, err_)) {
+            if (streamDownload(req, status_, cfg_, gCtx.stopRequested, err_, lastHttpStatus_)) {
                 return true;
             }
             logLine("Download attempt " + std::to_string(attempt + 1) + " failed: " + err_);
@@ -481,7 +481,7 @@ private:
                 const int backoffMs = std::min(kRetryBackoffStepMs * attempt, kMaxRetryBackoffMs);
                 std::this_thread::sleep_for(std::chrono::milliseconds(backoffMs));
             }
-            if (isHttpStatusError(err_, 404) && refreshMetadata()) {
+            if (lastHttpStatus_ == 404 && refreshMetadata()) {
                 attempt = 0; // the URL was stale; fresh attempts with the new one
                 continue;
             }
@@ -548,6 +548,7 @@ private:
     std::string manifestPath_;
     Manifest manifest_;
     PreflightInfo pf_;
+    int lastHttpStatus_{0}; // status of the last stream attempt; 404 means the URL went stale
     uint64_t originalSize_{0};
     uint64_t totalSize_{0};
     uint64_t partSize_{0};

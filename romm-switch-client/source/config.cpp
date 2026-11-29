@@ -340,20 +340,19 @@ static bool parseJson(const std::string& path, Config& outCfg, std::string& outE
     return true;
 }
 
-bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
+bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo, const std::string& envPath,
+                const std::string& jsonPath) {
     if (outInfo) {
         *outInfo = ErrorInfo{};
     }
     outError.clear();
-    const std::string envPath = kEnvConfigPath;
-    const std::string jsonPath = kJsonConfigPath;
 
     bool envTried = parseEnv(envPath, outCfg);
     bool jsonTried = parseJson(jsonPath, outCfg, outError);
 
     if (!envTried && !jsonTried) {
-        setConfigError(outError, outInfo, std::string("Missing config: place .env at ") + kEnvConfigPath,
-                       ErrorCode::ConfigMissing, "Configuration file is missing.");
+        setConfigError(outError, outInfo, "Missing config: place .env at " + envPath, ErrorCode::ConfigMissing,
+                       "Configuration file is missing.");
         return false;
     }
 
@@ -376,69 +375,5 @@ bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
     outError.clear();
     return true;
 }
-
-#ifdef UNIT_TEST
-bool parseEnvString(const std::string& contents, Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) {
-        *outInfo = ErrorInfo{};
-    }
-    outError.clear();
-    outCfg = Config{};
-    // Force required fields to be explicitly provided in tests.
-    outCfg.downloadDir.clear();
-    std::istringstream iss(contents);
-    if (!parseEnvStream(iss, outCfg)) {
-        setConfigError(outError, outInfo, "Failed to parse env string", ErrorCode::ConfigInvalid,
-                       "Configuration format is invalid.");
-        return false;
-    }
-    // mimic normal flow: basic validation
-    if (outCfg.serverUrl.empty() || outCfg.downloadDir.empty()) {
-        setConfigError(outError, outInfo, "Config missing server_url or download_dir.", ErrorCode::MissingRequiredField,
-                       "Required config field is missing.");
-        return false;
-    }
-    if (!hasSupportedHttpScheme(outCfg.serverUrl)) {
-        setConfigError(outError, outInfo, "server_url must start with http:// or https://.",
-                       ErrorCode::ConfigUnsupported, "Server URL must use http or https.");
-        return false;
-    }
-    return true;
-}
-
-bool parseJsonString(const std::string& contents, Config& outCfg, std::string& outError, ErrorInfo* outInfo) {
-    if (outInfo) {
-        *outInfo = ErrorInfo{};
-    }
-    outError.clear();
-    outCfg = Config{};
-    // Force required fields to be explicitly provided in tests.
-    outCfg.downloadDir.clear();
-
-    mini::Object obj;
-    if (!mini::parse(contents, obj)) {
-        setConfigError(outError, outInfo, "Invalid config JSON.", ErrorCode::ConfigInvalid,
-                       "Configuration format is invalid.");
-        return false;
-    }
-    if (!parseJsonObject(obj, outCfg, outError)) {
-        if (outInfo) {
-            *outInfo = classifyError(outError, ErrorCategory::Config);
-        }
-        return false;
-    }
-    if (outCfg.serverUrl.empty() || outCfg.downloadDir.empty()) {
-        setConfigError(outError, outInfo, "Config missing server_url or download_dir.", ErrorCode::MissingRequiredField,
-                       "Required config field is missing.");
-        return false;
-    }
-    if (!hasSupportedHttpScheme(outCfg.serverUrl)) {
-        setConfigError(outError, outInfo, "server_url must start with http:// or https://.",
-                       ErrorCode::ConfigUnsupported, "Server URL must use http or https.");
-        return false;
-    }
-    return true;
-}
-#endif
 
 } // namespace romm

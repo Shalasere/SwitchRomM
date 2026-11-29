@@ -64,7 +64,6 @@ void drawDetailView(const FrameContext& frame, ViewChrome& chrome) {
     drawText(renderer, textX, y, "FsName=" + fitText(game.fsName, 34), kWhite);
     y += kLineHeight;
     drawText(renderer, textX, y, "Queue size=" + std::to_string(frame.snap.queueCount), kWhite);
-    drawText(renderer, 80, 420, "A=Queue and open queue   B=Back   Y=Queue view", kWhite);
 }
 
 } // namespace romm::ui

@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "romm/server_url.hpp"
 #include "api_test_hooks.hpp"
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
@@ -36,17 +37,6 @@ TEST_CASE("parseHttpUrl rejects unsupported scheme (legacy runner parity)") {
     bool ok = romm::parseHttpUrl("ftp://example.com/file", host, port, path, err);
     REQUIRE_FALSE(ok);
     REQUIRE(err == "URL must start with http:// or https://");
-}
-
-TEST_CASE("decodeChunkedBody mirrors legacy assertions") {
-    std::string decoded;
-    std::string body = "4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n";
-    REQUIRE(romm::decodeChunkedBody(body, decoded));
-    REQUIRE(decoded == "Wikipedia");
-
-    decoded.clear();
-    std::string bad = "4\r\nWiki\r\nZ\r\nbad\r\n0\r\n\r\n"; // malformed chunk size
-    REQUIRE_FALSE(romm::decodeChunkedBody(bad, decoded));
 }
 
 TEST_CASE("DetailedRom fallback uses the current file route and file id") {

@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "config_test_helpers.hpp"
 #include <fstream>
 #include <sstream>
 #include "romm/config.hpp"
@@ -10,7 +11,7 @@ TEST_CASE("config.sample.env parses with required keys") {
     buffer << f.rdbuf();
     romm::Config cfg;
     std::string err;
-    bool ok = romm::parseEnvString(buffer.str(), cfg, err);
+    bool ok = testcfg::fromEnv(buffer.str(), cfg, err);
     REQUIRE(ok);
     REQUIRE(err.empty());
     REQUIRE_FALSE(cfg.serverUrl.empty());

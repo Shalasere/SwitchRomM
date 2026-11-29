@@ -19,6 +19,7 @@ struct PreflightInfo {
     // server sends neither. Partial downloads are resumed only while it is unchanged.
     std::string validator;
     std::string error;
+    int httpStatus{0}; // the probe's status code when it failed with an HTTP error
 };
 
 // HEAD first; if that fails or gives no size, a "Range: bytes=0-0" GET. Returns false (with
@@ -37,12 +38,12 @@ struct StreamRequest {
 };
 
 // Download the rest of the file into tmpDir's part files, updating the progress counters in
-// `status`. On failure `err` says why ("Stopped" when `stop` was set).
+// `status`. On failure `err` says why ("Stopped" when `stop` was set) and `httpStatus` holds the
+// server's status code when it answered (0 otherwise).
 bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg, std::atomic<bool>& stop,
-                    std::string& err);
+                    std::string& err, int& httpStatus);
 
 // "HTTP status <code>", plus a hint the user can act on for common codes.
 std::string httpErrorMessage(int code);
-bool isHttpStatusError(const std::string& err, int code);
 
 } // namespace romm

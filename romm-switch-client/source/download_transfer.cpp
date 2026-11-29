@@ -114,8 +114,8 @@ private:
     int currentPart_{-1};
 };
 
-// Check the response before writing anything: right status for a fresh or resumed download, no
-// chunked encoding, and a body at least as long as expected. May narrow `expectedBody` to what
+// Check the response before writing anything: right status for a fresh or resumed download, and
+// a body at least as long as expected. May narrow `expectedBody` to what
 // the server says it will send.
 bool validateStreamHeaders(const ParsedHttpResponse& headers, const StreamRequest& req, uint64_t& expectedBody,
                            std::string& err) {
@@ -135,10 +135,6 @@ bool validateStreamHeaders(const ParsedHttpResponse& headers, const StreamReques
     }
     if (!req.useRange && statusCode != 200) {
         err = "Unexpected HTTP status " + std::to_string(statusCode);
-        return false;
-    }
-    if (headers.chunked) {
-        err = "Chunked transfer not supported for streaming downloads";
         return false;
     }
     if (headers.hasContentRange) {
@@ -261,10 +257,6 @@ std::string httpErrorMessage(int code) {
     return msg;
 }
 
-bool isHttpStatusError(const std::string& err, int code) {
-    return err.rfind("HTTP status " + std::to_string(code), 0) == 0;
-}
-
 // A strong ETag identifies the exact bytes; a weak one ("W/...") does not, so fall back to
 constexpr size_t kMaxPreflightBodyBytes = 64 * 1024;
 
@@ -295,7 +287,6 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
         HttpRequestOptions opts;
         opts.timeoutSec = timeoutSec;
         opts.keepAlive = false;
-        opts.decodeChunked = true;
         opts.cancelRequested = &stop;
         // The probe only needs headers (and one byte); a server ignoring the Range must not be
         // able to make it buffer the whole file in memory.
@@ -349,6 +340,7 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
             logLine("Preflight response body: " + snippet);
         }
         info.error = "Preflight " + httpErrorMessage(code);
+        info.httpStatus = code;
         return false;
     }
     info.validator = fileValidator(parsed);
@@ -365,7 +357,8 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
 }
 
 bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg, std::atomic<bool>& stop,
-                    std::string& err) {
+                    std::string& err, int& httpStatus) {
+    httpStatus = 0;
     const int timeoutSec =
         std::min(cfg.httpTimeoutSeconds > 0 ? cfg.httpTimeoutSeconds : kDefaultStreamTimeoutSec, kMaxStreamTimeoutSec);
     uint64_t expectedBody = req.totalSize - req.startOffset;
@@ -394,7 +387,6 @@ bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg,
     HttpRequestOptions opts;
     opts.timeoutSec = timeoutSec;
     opts.keepAlive = false;
-    opts.decodeChunked = false;
     opts.cancelRequested = &stop;
 
     std::string streamErr;
@@ -419,6 +411,7 @@ bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg,
         },
         streamErr);
 
+    httpStatus = headers.statusCode;
     if (!checkHeaders()) {
         writer.close();
         return false;

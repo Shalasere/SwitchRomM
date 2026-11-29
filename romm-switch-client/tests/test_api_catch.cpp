@@ -1,5 +1,6 @@
 #define CATCH_CONFIG_MAIN
 #include "catch.hpp"
+#include "romm/server_url.hpp"
 #include <vector>
 #include "api_test_hooks.hpp"
 #include "romm/api.hpp"
@@ -46,54 +47,6 @@ TEST_CASE("parseHttpUrl missing host fails") {
     REQUIRE_FALSE(err.empty());
 }
 
-TEST_CASE("decodeChunkedBody valid") {
-    std::string decoded;
-    std::string body = "4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE(ok);
-    REQUIRE(decoded == "Wikipedia");
-}
-
-TEST_CASE("decodeChunkedBody valid uppercase hex and extensions") {
-    std::string decoded;
-    // Chunk size 0xA with an extension; then zero chunk
-    std::string body = "A;ext=1\r\n0123456789\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE(ok);
-    REQUIRE(decoded == "0123456789");
-}
-
-TEST_CASE("decodeChunkedBody malformed chunk size") {
-    std::string decoded;
-    std::string body = "4\r\nWiki\r\nZ\r\nbad\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
-TEST_CASE("decodeChunkedBody missing final CRLF") {
-    std::string decoded;
-    // Missing trailing CRLF after zero chunk
-    std::string body = "1\r\na\r\n0\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
-TEST_CASE("decodeChunkedBody incomplete data fails") {
-    std::string decoded;
-    // Declares 4 bytes, only 2 provided
-    std::string body = "4\r\nWi\r\n0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
-TEST_CASE("decodeChunkedBody bad CRLF after chunk") {
-    std::string decoded;
-    // No CRLF after data
-    std::string body = "1\r\naXX0\r\n\r\n";
-    bool ok = romm::decodeChunkedBody(body, decoded);
-    REQUIRE_FALSE(ok);
-}
-
 TEST_CASE("base64Encode matches expected") {
     REQUIRE(romm::util::base64Encode("user:pass") == "dXNlcjpwYXNz");
     REQUIRE(romm::util::base64Encode("") == "");
@@ -108,31 +61,6 @@ TEST_CASE("urlEncode handles safe and unsafe chars") {
     REQUIRE(romm::util::urlEncode("simple") == "simple");
     REQUIRE(romm::util::urlEncode("Hello World") == "Hello%20World");
     REQUIRE(romm::util::urlEncode("a+b/c") == "a%2Bb%2Fc");
-}
-
-TEST_CASE("httpRequestStreamMock streams without buffering") {
-    // Simulate a response where headers and part of the body arrive together,
-    // then additional body chunks follow.
-    std::string raw = "HTTP/1.1 200 OK\r\n"
-                      "Content-Length: 15\r\n"
-                      "\r\n"
-                      "hello world 123";
-
-    romm::HttpResponse resp;
-    size_t total = 0;
-    std::string err;
-    bool ok = romm::httpRequestStreamMock(
-        raw, resp,
-        [&](const char* /*data*/, size_t len) {
-            total += len;
-            return true;
-        },
-        err);
-    REQUIRE(ok);
-    REQUIRE(err.empty());
-    REQUIRE(resp.statusCode == 200);
-    REQUIRE(total == 15);
-    REQUIRE(resp.body.empty()); // streamed, not buffered into resp.body
 }
 
 TEST_CASE("parseGames builds cover URL from path_cover_small") {

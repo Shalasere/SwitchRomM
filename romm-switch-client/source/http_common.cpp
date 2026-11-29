@@ -1,21 +1,18 @@
 #include "romm/http_common.hpp"
 
-#include "romm/api.hpp" // parseHttpUrl
 #include "romm/logger.hpp"
+#include "romm/server_url.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <mutex>
 
-#ifndef UNIT_TEST
 #include <curl/curl.h>
-#endif
 
 namespace romm {
 
 namespace {
 
-#ifndef UNIT_TEST
 constexpr long kCurlBufferSize = 256L * 1024L;
 constexpr long kMaxRedirects = 5;
 
@@ -42,6 +39,36 @@ bool validateHttpUrl(const std::string& url, std::string& err) {
         return false;
     }
     return true;
+}
+
+// The transport failure as a typed error, from the curl result itself.
+ErrorInfo transportError(CURLcode rc, bool cancelled, bool tooLarge, const std::string& detail) {
+    if (cancelled) {
+        return makeError(ErrorCategory::Network, ErrorCode::Cancelled, "Cancelled.", false, detail);
+    }
+    if (tooLarge) {
+        return makeError(ErrorCategory::Data, ErrorCode::InvalidData, "The server's response was too large.", false,
+                         detail);
+    }
+    switch (rc) {
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_RESOLVE_PROXY:
+            return makeError(ErrorCategory::Network, ErrorCode::DnsFailure, "DNS lookup failed.", true, detail);
+        case CURLE_COULDNT_CONNECT:
+            return makeError(ErrorCategory::Network, ErrorCode::ConnectFailure, "Failed to connect to server.", true,
+                             detail);
+        case CURLE_OPERATION_TIMEDOUT:
+            return makeError(ErrorCategory::Network, ErrorCode::Timeout, "Network operation timed out.", true, detail);
+        case CURLE_SSL_CONNECT_ERROR:
+        case CURLE_PEER_FAILED_VERIFICATION:
+        case CURLE_SSL_CACERT_BADFILE:
+        case CURLE_SSL_CERTPROBLEM:
+            return makeError(ErrorCategory::Network, ErrorCode::TlsFailure,
+                             "Secure connection failed (TLS). Check the server's certificate.", false, detail);
+        default:
+            return makeError(ErrorCategory::Network, ErrorCode::TransportFailure, "Network transport failed.", true,
+                             detail);
+    }
 }
 
 bool isNoBodyStatus(int statusCode) {
@@ -106,7 +133,6 @@ struct CurlStreamWriteState {
     ParsedHttpResponse* parsed{nullptr};
     bool headersParsed{false};
     bool parseFailed{false};
-    bool chunkedRejected{false};
     bool sinkAborted{false};
     bool sizeExceeded{false};
     uint64_t streamed{0};
@@ -257,10 +283,6 @@ static size_t curlStreamWriteCallback(char* ptr, size_t size, size_t nmemb, void
         std::string target;
         state->upgradeRedirect =
             httpsUpgradeTarget(*state->method, *state->url, state->parsed->statusCode, state->parsed->location, target);
-        if (!state->upgradeRedirect && state->parsed->chunked) {
-            state->chunkedRejected = true;
-            return 0;
-        }
     }
     if (state->upgradeRedirect) {
         return n; // the redirect's own body; the request is repeated over https
@@ -348,7 +370,6 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
     }
     return true;
 }
-#endif
 
 } // namespace
 
@@ -357,7 +378,6 @@ static bool performBuffered(const std::string& method, const std::string& url,
                             const HttpRequestOptions& options, HttpTransaction& out, std::string& err) {
     out = HttpTransaction{};
     err.clear();
-#ifndef UNIT_TEST
     if (!validateHttpUrl(url, err)) {
         return false;
     }
@@ -395,14 +415,11 @@ static bool performBuffered(const std::string& method, const std::string& url,
         } else {
             err = std::string("CURL failed: ") + curl_easy_strerror(rc);
         }
+        out.error = transportError(rc, progressState.cancelled || isCancelled(options), writeState.sizeExceeded, err);
         return false;
     }
 
     if (!parseCurlResponseHeaders(headerState, out.parsed, err)) {
-        return false;
-    }
-    if (!options.decodeChunked && out.parsed.chunked) {
-        err = "Chunked transfer not supported";
         return false;
     }
     if (options.maxBodyBytes > 0 && out.body.size() > options.maxBodyBytes && !options.stopAtMaxBody) {
@@ -413,25 +430,16 @@ static bool performBuffered(const std::string& method, const std::string& url,
         out.body.clear();
     }
     return true;
-#else
-    (void)method;
-    (void)url;
-    (void)headers;
-    (void)options;
-    err = "httpRequestBuffered unavailable in UNIT_TEST";
-    return false;
-#endif
 }
 
 static bool performStreamed(const std::string& method, const std::string& url,
                             const std::vector<std::pair<std::string, std::string>>& headers,
                             const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
                             const std::function<bool(const char*, size_t)>& onData, std::string& err,
-                            bool& upgradeRedirect) {
+                            ErrorInfo* outError, bool& upgradeRedirect) {
     upgradeRedirect = false;
     outHeaders = ParsedHttpResponse{};
     err.clear();
-#ifndef UNIT_TEST
     if (!validateHttpUrl(url, err)) {
         return false;
     }
@@ -453,11 +461,11 @@ static bool performStreamed(const std::string& method, const std::string& url,
 
     CurlStreamWriteState writeState;
     writeState.options = &options;
+    writeState.method = &method;
+    writeState.url = &url;
     writeState.onData = &onData;
     writeState.headers = &headerState;
     writeState.parsed = &outHeaders;
-    writeState.method = &method;
-    writeState.url = &url;
     curl_easy_setopt(easy.handle, CURLOPT_WRITEFUNCTION, curlStreamWriteCallback);
     curl_easy_setopt(easy.handle, CURLOPT_WRITEDATA, &writeState);
 
@@ -475,13 +483,16 @@ static bool performStreamed(const std::string& method, const std::string& url,
                 } else {
                     err = std::string("CURL failed: ") + curl_easy_strerror(rc);
                 }
+                if (outError) {
+                    *outError = transportError(rc, progressState.cancelled || isCancelled(options), false, err);
+                }
             }
             return false;
         }
         writeState.headersParsed = true;
         std::string target;
         if (httpsUpgradeTarget(method, url, outHeaders.statusCode, outHeaders.location, target)) {
-            upgradeRedirect = true; // a redirect without a body never reaches the write callback
+            upgradeRedirect = true;
             return true;
         }
     }
@@ -493,8 +504,6 @@ static bool performStreamed(const std::string& method, const std::string& url,
             err = "Sink aborted";
         } else if (writeState.sizeExceeded) {
             err = "HTTP body exceeds configured max size";
-        } else if (writeState.chunkedRejected) {
-            err = "Chunked encoding not supported for streaming downloads";
         } else if (writeState.parseFailed) {
             err = writeState.parseErr;
         } else if (rc == CURLE_OPERATION_TIMEDOUT) {
@@ -502,13 +511,13 @@ static bool performStreamed(const std::string& method, const std::string& url,
         } else {
             err = std::string("CURL failed: ") + curl_easy_strerror(rc);
         }
+        if (outError) {
+            *outError =
+                transportError(rc, progressState.cancelled || isCancelled(options), writeState.sizeExceeded, err);
+        }
         return false;
     }
 
-    if (writeState.chunkedRejected || outHeaders.chunked) {
-        err = "Chunked encoding not supported for streaming downloads";
-        return false;
-    }
     if (options.maxBodyBytes > 0 && writeState.streamed > options.maxBodyBytes) {
         err = "HTTP body exceeds configured max size";
         return false;
@@ -519,16 +528,6 @@ static bool performStreamed(const std::string& method, const std::string& url,
         return false;
     }
     return true;
-#else
-    (void)method;
-    (void)url;
-    (void)headers;
-    (void)options;
-    (void)onData;
-    (void)upgradeRedirect;
-    err = "httpRequestStreamed unavailable in UNIT_TEST";
-    return false;
-#endif
 }
 
 bool httpsUpgradeTarget(const std::string& method, const std::string& url, int status, const std::string& location,
@@ -555,10 +554,12 @@ bool httpsUpgradeTarget(const std::string& method, const std::string& url, int s
     return true;
 }
 
-static void logHttpsUpgrade(const std::string& url, const std::string& target) {
+namespace {
+void logHttpsUpgrade(const std::string& url, const std::string& target) {
     logLine("Server redirected " + url + " to " + target +
             "; following it over https. Set the server URL to https:// to skip this redirect.");
 }
+} // namespace
 
 bool httpRequestBuffered(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
@@ -577,9 +578,10 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
 bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const std::vector<std::pair<std::string, std::string>>& headers,
                          const HttpRequestOptions& options, ParsedHttpResponse& outHeaders,
-                         const std::function<bool(const char*, size_t)>& onData, std::string& err) {
+                         const std::function<bool(const char*, size_t)>& onData, std::string& err,
+                         ErrorInfo* outError) {
     bool upgrade = false;
-    if (!performStreamed(method, url, headers, options, outHeaders, onData, err, upgrade)) {
+    if (!performStreamed(method, url, headers, options, outHeaders, onData, err, outError, upgrade)) {
         return false;
     }
     if (!upgrade) {
@@ -588,7 +590,7 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
     const std::string target = outHeaders.location;
     logHttpsUpgrade(url, target);
     bool again = false;
-    if (!performStreamed(method, target, headers, options, outHeaders, onData, err, again)) {
+    if (!performStreamed(method, target, headers, options, outHeaders, onData, err, outError, again)) {
         return false;
     }
     if (again) { // a second redirect is not followed
@@ -598,8 +600,11 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
     return true;
 }
 
+bool httpInit(std::string& err) {
+    return ensureCurlGlobalInit(err);
+}
+
 void httpShutdown() {
-#ifndef UNIT_TEST
     // Note: thread-local keep-alive handles on worker threads are cleaned up by their TLS destructor.
     // Here we only do best-effort cleanup for the current thread + libcurl global cleanup.
     if (gCurlKeepAliveEasy.handle) {
@@ -615,7 +620,6 @@ void httpShutdown() {
     }
     gCurlGlobalCleaned = true;
     gCurlGlobalInitOk = false;
-#endif
 }
 
 } // namespace romm
