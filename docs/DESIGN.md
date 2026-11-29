@@ -11,8 +11,8 @@ Audience: senior C++ devs working on `romm-switch-client/`. Snapshot of constrai
 - UI: `source/main.cpp` only wires the app together. `source/app/` holds the `App` state and one module per area (startup, ROM browsing, ROM list, download queue, updater, diagnostics, account, input routing). `source/ui/` draws one view per file with the bitmap font and loads covers asynchronously.
 - State: `include/romm/status.hpp` holds view enum, platform/ROM lists, queue, selections, progress atomics/strings, mutex.
 - Input: `source/input.cpp` maps standard layout (A=Select/confirm, B=Back, Y=Queue view/add, X=Start downloads, Plus=Quit).
-- HTTP/API: `source/api.cpp` over libcurl (HTTP and HTTPS, timeouts with stall detection, bounded responses), JSON via `mini/json.hpp`, helpers to fetch platforms/ROMs/details and plan bundles.
-- Downloader: `source/downloader.cpp` worker thread; preflight HEAD/Range; stream one GET per ROM; split into 0xFFFF0000 parts; finalize single vs multi-part; archive bit set; mutex guarding added in worker.
+- HTTP/API: `source/http_common.cpp` (libcurl transport) and `http_headers.cpp`; `source/api.cpp` makes the RomM requests and `api_json.cpp` parses the responses. Over libcurl (HTTP and HTTPS, timeouts with stall detection, bounded responses), JSON via `mini/json.hpp`, helpers to fetch platforms/ROMs/details and plan bundles.
+- Downloader: `source/downloader.cpp` (worker thread and per-file `FileDownload`), `download_transfer.cpp` (preflight, streaming) and `download_storage.cpp` (temp parts, manifests, finalize); preflight HEAD/Range; stream one GET per ROM; split into 0xFFFF0000 parts; finalize single vs multi-part; archive bit set; mutex guarding added in worker.
 - Config/logging: `.env`/JSON at `sdmc:/switch/romm_switch_client/`; leveled logging to SD + stdout/nxlink.
 - Tests (host): Catch2 for URL parsing and chunked decode.
 
