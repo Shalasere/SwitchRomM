@@ -65,6 +65,15 @@ CoverResult CoverLoader::runJob(const CoverJob& job) {
         }
 #else
         int w = 0, h = 0, channels = 0;
+        // Check the size before decoding: a tiny PNG can claim 16000x16000 pixels (about 1 GB).
+        constexpr int kMaxCoverSide = 2048;
+        if (!stbi_info_from_memory(reinterpret_cast<const unsigned char*>(data.data()), static_cast<int>(data.size()),
+                                   &w, &h, &channels) ||
+            w <= 0 || h <= 0 || w > kMaxCoverSide || h > kMaxCoverSide) {
+            res.ok = false;
+            res.error = "cover image is missing or too large (" + std::to_string(w) + "x" + std::to_string(h) + ")";
+            return res;
+        }
         unsigned char* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(data.data()),
                                                       static_cast<int>(data.size()), &w, &h, &channels, STBI_rgb_alpha);
         if (pixels) {

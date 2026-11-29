@@ -4,6 +4,7 @@
 #include "romm/http_common.hpp"
 #include "romm/logger.hpp"
 #include "romm/self_update.hpp"
+#include "romm/version.hpp"
 #include "romm/ui/bitmap_font.hpp"
 #include "romm/ui/render.hpp"
 
@@ -103,7 +104,8 @@ void installStagedUpdate(int argc, char** argv) {
     // keeps "apply on next launch" predictable.
     const std::string selfNroPath = canonicalSelfNroPath((argc > 0 && argv && argv[0]) ? argv[0] : "");
     logLine("Self NRO path: " + selfNroPath);
-    applyPendingSelfUpdate(selfNroPath, kUpdatePendingPath, [](const std::string& msg) { logLine(msg); });
+    applyPendingSelfUpdate(selfNroPath, kUpdatePendingPath, appVersion(), sha256OfFile,
+                           [](const std::string& msg) { logLine(msg); });
 }
 
 bool mountRomfsAndLoadFont() {

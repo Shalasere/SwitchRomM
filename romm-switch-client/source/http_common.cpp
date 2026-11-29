@@ -276,11 +276,11 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
     curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, options.followRedirects ? 1L : 0L);
     if (options.followRedirects) {
         curl_easy_setopt(easy, CURLOPT_MAXREDIRS, kMaxRedirects);
-        // Allow redirecting only to HTTP(S).
+        // Redirects may only go to https: a followed redirect must not downgrade the connection.
 #if LIBCURL_VERSION_NUM >= 0x075500
-        curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+        curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, "https");
 #else
-        curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+        curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
 #endif
     }
     curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
@@ -369,7 +369,8 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
     curl_easy_setopt(easy.handle, CURLOPT_WRITEDATA, &writeState);
 
     CURLcode rc = curl_easy_perform(easy.handle);
-    if (rc != CURLE_OK) {
+    const bool stoppedAtLimit = rc == CURLE_WRITE_ERROR && writeState.sizeExceeded && options.stopAtMaxBody;
+    if (rc != CURLE_OK && !stoppedAtLimit) {
         if (progressState.cancelled || isCancelled(options)) {
             err = "Cancelled";
         } else if (writeState.sizeExceeded) {
@@ -389,7 +390,7 @@ bool httpRequestBuffered(const std::string& method, const std::string& url,
         err = "Chunked transfer not supported";
         return false;
     }
-    if (options.maxBodyBytes > 0 && out.body.size() > options.maxBodyBytes) {
+    if (options.maxBodyBytes > 0 && out.body.size() > options.maxBodyBytes && !options.stopAtMaxBody) {
         err = "HTTP body exceeds configured max size";
         return false;
     }

@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -143,10 +144,14 @@ inline bool parse_string(const std::string& s, size_t& i, std::string& out) {
     return false;
 }
 
-inline bool parse_object(const std::string& s, size_t& i, Object& out); // fwd
-inline bool parse_array(const std::string& s, size_t& i, Array& out);
+// Objects and arrays nest by recursion, so deep input would overflow the (small) thread stack.
+// No real RomM, GitHub or config document comes close to this depth.
+constexpr int kMaxDepth = 64;
 
-inline bool parse_value(const std::string& s, size_t& i, Value& out) {
+inline bool parse_object(const std::string& s, size_t& i, Object& out, int depth = 0); // fwd
+inline bool parse_array(const std::string& s, size_t& i, Array& out, int depth = 0);
+
+inline bool parse_value(const std::string& s, size_t& i, Value& out, int depth = 0) {
     skip_ws(s, i);
     if (i >= s.size()) {
         return false;
@@ -167,7 +172,14 @@ inline bool parse_value(const std::string& s, size_t& i, Value& out) {
             }
         }
         out.type = Value::Type::Number;
-        out.number = std::strtoll(s.substr(start, i - start).c_str(), nullptr, 10);
+        const std::string token = s.substr(start, i - start);
+        if (token.find_first_of("eE") != std::string::npos) {
+            // "1e3" is 1000, not the 1 that integer parsing would stop at. Clamp to the int64 range.
+            const double d = std::strtod(token.c_str(), nullptr);
+            out.number = d >= 9.2e18 ? INT64_MAX : (d <= -9.2e18 ? INT64_MIN : static_cast<int64_t>(d));
+        } else {
+            out.number = std::strtoll(token.c_str(), nullptr, 10);
+        }
         return true;
     }
     if (s.compare(i, 4, "true") == 0) {
@@ -189,18 +201,18 @@ inline bool parse_value(const std::string& s, size_t& i, Value& out) {
     }
     if (s[i] == '{') {
         out.type = Value::Type::Object;
-        return parse_object(s, i, out.object);
+        return parse_object(s, i, out.object, depth + 1);
     }
     if (s[i] == '[') {
         out.type = Value::Type::Array;
-        return parse_array(s, i, out.array);
+        return parse_array(s, i, out.array, depth + 1);
     }
     return false;
 }
 
-inline bool parse_object(const std::string& s, size_t& i, Object& out) {
+inline bool parse_object(const std::string& s, size_t& i, Object& out, int depth) {
     skip_ws(s, i);
-    if (i >= s.size() || s[i] != '{') {
+    if (depth > kMaxDepth || i >= s.size() || s[i] != '{') {
         return false;
     }
     i++;
@@ -216,7 +228,7 @@ inline bool parse_object(const std::string& s, size_t& i, Object& out) {
         }
         i++;
         Value v;
-        if (!parse_value(s, i, v)) {
+        if (!parse_value(s, i, v, depth)) {
             return false;
         }
         out[key] = std::move(v);
@@ -233,16 +245,16 @@ inline bool parse_object(const std::string& s, size_t& i, Object& out) {
     return false;
 }
 
-inline bool parse_array(const std::string& s, size_t& i, Array& out) {
+inline bool parse_array(const std::string& s, size_t& i, Array& out, int depth) {
     skip_ws(s, i);
-    if (i >= s.size() || s[i] != '[') {
+    if (depth > kMaxDepth || i >= s.size() || s[i] != '[') {
         return false;
     }
     i++;
     skip_ws(s, i);
     while (i < s.size() && s[i] != ']') {
         Value v;
-        if (!parse_value(s, i, v)) {
+        if (!parse_value(s, i, v, depth)) {
             return false;
         }
         out.push_back(std::move(v));

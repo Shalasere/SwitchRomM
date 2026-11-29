@@ -1,8 +1,11 @@
 #include "romm/self_update.hpp"
 
+#include "romm/update.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <system_error>
 
@@ -109,32 +112,90 @@ std::string defaultBackupPath(const std::string& updateDir) {
     return (std::filesystem::path(updateDir) / "romm-switch-client.nro.bak").string();
 }
 
+std::string pendingUpdateText(const PendingUpdate& p) {
+    return "path=" + p.path + "\nsha256=" + p.sha256 + "\nsize=" + std::to_string(p.size) + "\nversion=" + p.version +
+           "\n";
+}
+
+bool parsePendingUpdate(const std::string& text, PendingUpdate& out) {
+    out = PendingUpdate{};
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        trimAsciiWhitespace(line);
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = line.substr(0, eq);
+        const std::string value = line.substr(eq + 1);
+        if (key == "path") {
+            out.path = value;
+        } else if (key == "sha256") {
+            out.sha256 = value;
+        } else if (key == "version") {
+            out.version = value;
+        } else if (key == "size" && !value.empty() &&
+                   std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c); }) &&
+                   value.size() < 20) {
+            out.size = std::strtoull(value.c_str(), nullptr, 10);
+        }
+    }
+    return !out.path.empty() && out.sha256.size() == 64 && out.size > 0 && !out.version.empty();
+}
+
 ApplySelfUpdateResult applyPendingSelfUpdate(const std::string& selfNroPath, const std::string& pendingPath,
+                                             const std::string& currentVersion, const FileHasher& hashFile,
                                              const std::function<void(const std::string&)>& logFn) {
     ApplySelfUpdateResult out;
-    std::string pending;
-    if (!readTextFileTrim(pendingPath, pending) || pending.empty()) {
+    std::string text;
+    if (!readTextFileTrim(pendingPath, text) || text.empty()) {
         return out;
     }
     out.hadPending = true;
-    out.stagedPath = pending;
+    PendingUpdate pending;
+    const bool recordOk = parsePendingUpdate(text, pending);
+    out.stagedPath = pending.path;
 
     // Delete any leftover partial next to the staged file.
-    removeFileBestEffort(pending + ".part");
-
-    std::error_code ec;
-    const bool stagedExists = std::filesystem::exists(pending, ec);
-    if (ec || !stagedExists || !fileLooksLikeNro(pending)) {
-        if (logFn) {
-            logFn("Self-update pending path invalid or missing: " + pending);
-        }
-        removeFileBestEffort(pendingPath);
-        out.pendingCleared = true;
-        out.error = "Pending update missing/invalid.";
-        return out;
+    if (!pending.path.empty()) {
+        removeFileBestEffort(pending.path + ".part");
     }
 
-    std::filesystem::path sp(pending);
+    // Anything that does not match what was verified at download time is discarded, not installed.
+    auto discard = [&](const std::string& why) {
+        if (logFn) {
+            logFn("Self-update not applied: " + why);
+        }
+        // The staged file itself is left alone: the record names it, and a damaged record must not
+        // be able to delete an arbitrary file. The next download overwrites it.
+        removeFileBestEffort(pendingPath);
+        out.pendingCleared = true;
+        out.error = "Pending update discarded: " + why;
+        return out;
+    };
+    if (!recordOk) {
+        return discard("the pending record is incomplete");
+    }
+    if (compareVersions(pending.version, currentVersion) <= 0) {
+        return discard(pending.version + " is not newer than the running " + currentVersion);
+    }
+    std::error_code ec;
+    const uint64_t size = std::filesystem::file_size(pending.path, ec);
+    if (ec || size != pending.size || !fileLooksLikeNro(pending.path)) {
+        return discard("the staged file is missing or has the wrong size");
+    }
+    if (!hashFile || hashFile(pending.path) != pending.sha256) {
+        return discard("the staged file no longer matches its SHA-256");
+    }
+    const std::string staged = pending.path;
+
+    std::filesystem::path sp(staged);
     std::string updateDir = sp.parent_path().string();
     std::string bak = defaultBackupPath(updateDir);
 
@@ -150,7 +211,7 @@ ApplySelfUpdateResult applyPendingSelfUpdate(const std::string& selfNroPath, con
     }
 
     ec.clear();
-    std::filesystem::rename(pending, selfNroPath, ec);
+    std::filesystem::rename(staged, selfNroPath, ec);
     if (ec) {
         if (logFn) {
             logFn("Self-update apply failed: " + ec.message());

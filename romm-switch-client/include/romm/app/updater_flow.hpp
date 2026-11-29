@@ -41,6 +41,7 @@ struct UpdateDownloadRequest {
     std::string outPath;
     uint64_t expectedSizeBytes{0};
     std::string expectedSha256; // lowercase hex; empty when the release publishes no digest
+    std::string version;        // release tag
 };
 
 struct UpdateDownloadResult {
@@ -61,6 +62,9 @@ struct Updater {
     uint64_t latestCheck{0};
     uint64_t latestDownload{0};
 };
+
+// Lowercase hex SHA-256 of a file on the SD card, or empty if it cannot be read.
+std::string sha256OfFile(const std::string& path);
 
 void startUpdaterWorkers(Updater& updater);
 void stopUpdaterWorkers(Updater& updater);

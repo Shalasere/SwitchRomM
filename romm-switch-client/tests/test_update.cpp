@@ -60,3 +60,24 @@ TEST_CASE("GitHub asset digests are parsed as SHA-256 hex", "[update]") {
     REQUIRE(rel.assets[0].sha256.size() == 64);
     REQUIRE(rel.assets[1].sha256.empty());
 }
+
+TEST_CASE("Update assets must be this app's file on github.com over https") {
+    romm::GitHubRelease rel;
+    romm::GitHubAsset other;
+    other.name = "some-other-homebrew.nro";
+    other.downloadUrl = "https://github.com/x/y/releases/download/v1/some-other-homebrew.nro";
+    rel.assets.push_back(other);
+    romm::GitHubAsset asset;
+    std::string err;
+    REQUIRE_FALSE(romm::pickReleaseNroAsset(rel, asset, err, "romm-switch-client.nro"));
+
+    REQUIRE(romm::isGitHubReleaseAssetUrl(
+        "https://github.com/Shalasere/SwitchRomM/releases/download/v0.3.1/romm-switch-client.nro"));
+    REQUIRE_FALSE(romm::isGitHubReleaseAssetUrl("http://github.com/a/b/releases/download/v1/x.nro"));
+    REQUIRE_FALSE(romm::isGitHubReleaseAssetUrl("http://evil.example:8080/payload"));
+    REQUIRE_FALSE(romm::isGitHubReleaseAssetUrl("https://github.com.evil.example/a/releases/download/x"));
+    REQUIRE_FALSE(romm::isGitHubReleaseAssetUrl("https://github.com@evil.example/releases/download/x"));
+
+    const std::string hex(64, 'a');
+    REQUIRE(romm::sha256FromGitHubDigest("SHA256:" + hex) == hex);
+}

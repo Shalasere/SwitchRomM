@@ -39,6 +39,7 @@ struct HttpRequestOptions {
     bool keepAlive{false};
     bool decodeChunked{true};
     size_t maxBodyBytes{0};                      // 0 = unlimited
+    bool stopAtMaxBody{false};                   // buffered: stop at maxBodyBytes but still return the headers (probes)
     bool followRedirects{false};                 // off by default (avoid auth leaks / unexpected cross-host redirects)
     std::atomic<bool>* cancelRequested{nullptr}; // checked during the transfer; set it to abort
 };

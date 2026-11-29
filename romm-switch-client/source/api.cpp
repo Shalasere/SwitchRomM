@@ -142,6 +142,8 @@ bool decodeChunkedBody(const std::string& body, std::string& decoded) {
     return true;
 }
 
+constexpr size_t kMaxBufferedResponseBytes = 32 * 1024 * 1024;
+
 #ifndef UNIT_TEST
 // Low-level HTTP request: no JSON assumptions.
 // Returns true if we got *any* HTTP response (even 4xx/5xx).
@@ -154,6 +156,9 @@ bool httpRequest(const std::string& method, const std::string& url,
     options.keepAlive = true;
     options.decodeChunked = true;
     options.cancelRequested = cancel;
+    // Buffered in memory: API pages and cover images. Generous for a large library page, small
+    // enough that a misbehaving server cannot exhaust the console's memory.
+    options.maxBodyBytes = kMaxBufferedResponseBytes;
 
     HttpTransaction tx;
     if (!romm::httpRequestBuffered(method, url, extraHeaders, options, tx, err)) {

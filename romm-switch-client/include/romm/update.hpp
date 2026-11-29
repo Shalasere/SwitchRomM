@@ -38,7 +38,10 @@ std::string normalizeVersionTag(const std::string& tagOrVersion);
 // Comparison is numeric across dot-separated integer components. Non-numeric suffixes are ignored.
 int compareVersions(const std::string& a, const std::string& b);
 
-// Find the most appropriate .nro asset URL. Prefers exact name match if provided, otherwise any *.nro.
+// A release asset link on github.com over https (GitHub then redirects to its CDN).
+bool isGitHubReleaseAssetUrl(const std::string& url);
+
+// Find the release's .nro asset: the exact preferredName when given, otherwise the first *.nro.
 bool pickReleaseNroAsset(const GitHubRelease& rel, GitHubAsset& out, std::string& outError,
                          const std::string& preferredName = "romm-switch-client.nro");
 

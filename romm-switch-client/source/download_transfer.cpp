@@ -266,6 +266,8 @@ bool isHttpStatusError(const std::string& err, int code) {
 }
 
 // A strong ETag identifies the exact bytes; a weak one ("W/...") does not, so fall back to
+constexpr size_t kMaxPreflightBodyBytes = 64 * 1024;
+
 // Last-Modified. Empty when the server sends neither.
 static std::string fileValidator(const ParsedHttpResponse& parsed) {
     if (!parsed.etag.empty() && parsed.etag.rfind("W/", 0) != 0) {
@@ -295,6 +297,10 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
         opts.keepAlive = false;
         opts.decodeChunked = true;
         opts.cancelRequested = &stop;
+        // The probe only needs headers (and one byte); a server ignoring the Range must not be
+        // able to make it buffer the whole file in memory.
+        opts.maxBodyBytes = kMaxPreflightBodyBytes;
+        opts.stopAtMaxBody = true;
 
         HttpTransaction tx;
         std::string reqErr;

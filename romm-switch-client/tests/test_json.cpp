@@ -27,3 +27,21 @@ TEST_CASE("JSON rejects malformed escapes") {
     REQUIRE_FALSE(mini::parse(R"({"t":"short \u12"})", obj));
     REQUIRE_FALSE(mini::parse(R"({"t":"unterminated)", obj));
 }
+
+TEST_CASE("Deeply nested JSON is rejected instead of overflowing the stack") {
+    mini::Object obj;
+    std::string ok = "{\"a\":" + std::string(40, '[') + std::string(40, ']') + "}";
+    REQUIRE(mini::parse(ok, obj));
+    std::string deep = "{\"a\":" + std::string(200000, '[') + "}";
+    REQUIRE_FALSE(mini::parse(deep, obj));
+    mini::Array arr;
+    REQUIRE_FALSE(mini::parse(std::string(200000, '['), arr));
+}
+
+TEST_CASE("Numbers with an exponent keep their value") {
+    mini::Object obj;
+    REQUIRE(mini::parse("{\"expires_in\":1e3,\"big\":1e30,\"neg\":-2.5E2}", obj));
+    REQUIRE(obj["expires_in"].number == 1000);
+    REQUIRE(obj["big"].number == INT64_MAX);
+    REQUIRE(obj["neg"].number == -250);
+}

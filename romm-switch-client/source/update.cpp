@@ -22,8 +22,13 @@ static std::string trimCopy(const std::string& s) {
 
 std::string sha256FromGitHubDigest(const std::string& digest) {
     static const std::string kPrefix = "sha256:";
-    if (digest.size() != kPrefix.size() + 64 || digest.compare(0, kPrefix.size(), kPrefix) != 0) {
+    if (digest.size() != kPrefix.size() + 64) {
         return {};
+    }
+    for (size_t i = 0; i < kPrefix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(digest[i])) != kPrefix[i]) {
+            return {};
+        }
     }
     std::string hex = digest.substr(kPrefix.size());
     for (char& c : hex) {
@@ -177,14 +182,18 @@ bool pickReleaseNroAsset(const GitHubRelease& rel, GitHubAsset& out, std::string
         outError = "Release has no assets.";
         return false;
     }
-    // Prefer exact-name match if present.
+    // With a preferred name, only that asset is acceptable: another .nro in the release is not
+    // this app.
     for (const auto& a : rel.assets) {
         if (!preferredName.empty() && a.name == preferredName && !a.downloadUrl.empty()) {
             out = a;
             return true;
         }
     }
-    // Otherwise pick the first .nro asset.
+    if (!preferredName.empty()) {
+        outError = "Release has no " + preferredName + " asset.";
+        return false;
+    }
     for (const auto& a : rel.assets) {
         if (endsWithCaseInsensitive(a.name, ".nro") && !a.downloadUrl.empty()) {
             out = a;
@@ -193,6 +202,12 @@ bool pickReleaseNroAsset(const GitHubRelease& rel, GitHubAsset& out, std::string
     }
     outError = "No .nro asset found in release.";
     return false;
+}
+
+bool isGitHubReleaseAssetUrl(const std::string& url) {
+    static const std::string kPrefix = "https://github.com/";
+    return url.compare(0, kPrefix.size(), kPrefix) == 0 && url.find("/releases/download/") != std::string::npos &&
+           url.find_first_of(" \r\n\\@") == std::string::npos;
 }
 
 } // namespace romm

@@ -141,6 +141,20 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
     out.generation = req.generation;
     out.outPath = req.outPath;
 
+    // Install only what GitHub vouches for: the release's own asset, fetched over https, with the
+    // SHA-256 and size GitHub publishes for it.
+    if (req.expectedSha256.empty() || req.expectedSizeBytes == 0) {
+        out.error = "This release has no published SHA-256 and size, so it cannot be verified. "
+                    "Install it from GitHub by hand.";
+        out.errorInfo = classifyError(out.error, ErrorCategory::Data);
+        return out;
+    }
+    if (!isGitHubReleaseAssetUrl(req.url)) {
+        out.error = "Update asset is not hosted on github.com over https: " + req.url;
+        out.errorInfo = classifyError(out.error, ErrorCategory::Data);
+        return out;
+    }
+
     const std::string tmpPath = req.outPath + ".part";
     std::FILE* f = std::fopen(tmpPath.c_str(), "wb");
     if (!f) {
@@ -153,15 +167,15 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
     opt.timeoutSec = requestTimeoutSec(req.config);
     opt.keepAlive = false;
     opt.decodeChunked = true;
-    opt.followRedirects = true; // GitHub serves release assets from a CDN via redirect
+    opt.followRedirects = true;               // GitHub serves release assets from a CDN via redirect
+    opt.maxBodyBytes = req.expectedSizeBytes; // never write more than the release says it is
     const std::vector<std::pair<std::string, std::string>> headers = {
         {"User-Agent", "romm-switch-client"},
         {"Accept", "application/octet-stream"},
     };
 
     uint64_t bytes = 0;
-    Sha256Context sha;
-    sha256ContextCreate(&sha);
+    bool writeFailed = false;
     ParsedHttpResponse parsed;
     std::string err;
     const bool transferred = httpRequestStreamed(
@@ -171,19 +185,23 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
                 return true;
             }
             if (std::fwrite(data, 1, n, f) != n) {
+                writeFailed = true;
                 return false;
             }
-            sha256ContextUpdate(&sha, data, n);
             bytes += static_cast<uint64_t>(n);
             return true;
         },
         err);
-    unsigned char digest[SHA256_HASH_SIZE];
-    sha256ContextGetHash(&sha, digest);
-    const std::string actualSha256 = toHex(digest, sizeof(digest), "0123456789abcdef", false);
-    std::fclose(f);
+    // A full SD card can surface only when the buffered data is flushed at close.
+    writeFailed = std::fclose(f) != 0 || writeFailed;
     out.bytes = bytes;
 
+    if (writeFailed) {
+        out.error = "Could not write the update to the SD card (is it full?).";
+        out.errorInfo = classifyError(out.error, ErrorCategory::Filesystem);
+        removeQuietly(tmpPath);
+        return out;
+    }
     if (!transferred) {
         out.error = err.empty() ? "Update download failed." : err;
         out.errorInfo = classifyError(out.error, ErrorCategory::Network);
@@ -197,13 +215,13 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
         return out;
     }
 
-    // The size comes from the release metadata. GitHub also publishes a SHA-256 per asset; when
-    // present it must match exactly.
-    const bool sizeMismatch = req.expectedSizeBytes > 0 && bytes != req.expectedSizeBytes;
-    const bool hashMismatch = !req.expectedSha256.empty() && actualSha256 != req.expectedSha256;
-    if (req.expectedSha256.empty()) {
-        logLine("Update asset has no published SHA-256; checked size and NRO header only.");
-    } else if (!hashMismatch) {
+    // Check the file as it landed on the SD card, not the bytes as they streamed past.
+    std::error_code sizeEc;
+    const uint64_t onDisk = std::filesystem::file_size(tmpPath, sizeEc);
+    const std::string actualSha256 = sha256OfFile(tmpPath);
+    const bool sizeMismatch = sizeEc || onDisk != req.expectedSizeBytes;
+    const bool hashMismatch = actualSha256 != req.expectedSha256;
+    if (!hashMismatch && !sizeMismatch) {
         logLine("Update SHA-256 verified: " + actualSha256);
     }
 
@@ -211,7 +229,7 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
         const std::string prefix = describeFilePrefix(tmpPath);
         const std::string badPath = quarantineDownload(tmpPath, req.outPath);
         if (sizeMismatch) {
-            out.error = "Downloaded update size mismatch (got " + std::to_string(bytes) + ", expected " +
+            out.error = "Downloaded update size mismatch (got " + std::to_string(onDisk) + ", expected " +
                         std::to_string(req.expectedSizeBytes) + ").";
         } else if (hashMismatch) {
             out.error = "Downloaded update failed its SHA-256 check (got " + actualSha256 + ", expected " +
@@ -239,7 +257,12 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
         return out;
     }
 
-    if (!writeTextFileEnsureParent(kUpdatePendingPath, req.outPath)) {
+    PendingUpdate pending;
+    pending.path = req.outPath;
+    pending.sha256 = actualSha256;
+    pending.size = onDisk;
+    pending.version = req.version;
+    if (!writeTextFileEnsureParent(kUpdatePendingPath, pendingUpdateText(pending))) {
         out.error = std::string("Failed to record pending update (") + kUpdatePendingPath + ")";
         out.errorInfo = classifyError(out.error, ErrorCategory::Filesystem);
         return out;
@@ -249,6 +272,28 @@ UpdateDownloadResult downloadRelease(const UpdateDownloadRequest& req) {
 }
 
 } // namespace
+
+std::string sha256OfFile(const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        return std::string();
+    }
+    Sha256Context sha;
+    sha256ContextCreate(&sha);
+    std::vector<unsigned char> buf(64 * 1024);
+    size_t n = 0;
+    while ((n = std::fread(buf.data(), 1, buf.size(), f)) > 0) {
+        sha256ContextUpdate(&sha, buf.data(), n);
+    }
+    const bool readError = std::ferror(f) != 0;
+    std::fclose(f);
+    if (readError) {
+        return std::string();
+    }
+    unsigned char digest[SHA256_HASH_SIZE];
+    sha256ContextGetHash(&sha, digest);
+    return toHex(digest, sizeof(digest), "0123456789abcdef", false);
+}
 
 void startUpdaterWorkers(Updater& updater) {
     updater.checkJobs.start(checkLatestRelease);
@@ -270,15 +315,16 @@ void loadStagedUpdateState(App& app) {
     // pointer sits in the app's own folder.
     const std::string updateDir = computeUpdateDirFromDownloadDir(app.config.downloadDir);
     ensureDirectory(updateDir);
-    std::string pending;
-    const bool pendingRecorded = readTextFileTrim(kUpdatePendingPath, pending) && !pending.empty();
-    const std::string stagedPath = pendingRecorded ? pending : defaultStagedUpdatePath(updateDir);
+    std::string text;
+    PendingUpdate pending;
+    const bool pendingRecorded = readTextFileTrim(kUpdatePendingPath, text) && parsePendingUpdate(text, pending);
+    const std::string stagedPath = pendingRecorded ? pending.path : defaultStagedUpdatePath(updateDir);
     const bool stagedExists = fileExists(stagedPath);
 
     Status& status = app.status;
     std::lock_guard<std::mutex> lock(status.mutex);
     status.updateStagedPath = stagedPath;
-    status.updateDownloaded = pendingRecorded || stagedExists;
+    status.updateDownloaded = pendingRecorded && stagedExists;
     if (status.updateDownloaded) {
         status.updateStatus = "Update staged; restart app to apply.";
         if (status.updateAssetName.empty()) {
@@ -327,6 +373,7 @@ void requestUpdateDownload(App& app) {
         req.outPath = defaultStagedUpdatePath(updateDir);
         req.expectedSizeBytes = status.updateAssetSizeBytes;
         req.expectedSha256 = status.updateAssetSha256;
+        req.version = status.updateLatestTag;
         status.updateStagedPath = req.outPath;
         status.updateDownloadInFlight = true;
         status.updateDownloaded = false;
