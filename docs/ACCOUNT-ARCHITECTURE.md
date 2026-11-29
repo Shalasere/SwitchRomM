@@ -49,7 +49,7 @@ Server selection made in the app is persisted explicitly. A saved token never si
 
 ## Validation and limits
 
-Clean-source result on basi: **126 test cases, 1,544 assertions passed**. All ten download integration scenarios and the complete localhost pairing integration passed. The pinned devkitPro build produced a 0.3.0 NRO. `git diff --check` passed.
+At the time of the 0.3.0 candidate, the host unit tests, the download integration scenarios and the localhost pairing integration all passed (current totals: see `docs/UPDATE-2026-11.md`). The pinned devkitPro build produced a 0.3.0 NRO. `git diff --check` passed.
 
 Host unit coverage includes payloads/scopes, malformed responses, verification URLs, pending/slow-down/denial/expiry, rate limiting, short-code normalization, credential transaction failure, save retry, server binding/selection, local sign-out, late-result cancellation and configuration snapshots. A separate localhost integration runs the production JSON POST transport/controller, consumes a synthetic approval, uses its bearer token against the platform API and restores the saved login. The existing ten real-HTTP download scenarios remain regression checks.
 

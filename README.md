@@ -78,7 +78,7 @@ Mappings are fixed in `source/input.cpp` (positional codes); UI hints match.
 ### Queue / status behavior
 - Badges per ROM: hollow (not queued), grey (queued), white (downloading), green (completed on disk), orange (resumable), red (failed).
 - Footer shows status text for the selected ROM.
-- Completed detection checks final output on disk under `<download_dir>/<platform>/<title_id>/...` (flat fallbacks supported).
+- Completed detection checks final output on disk under `<download_dir>/<platform>/<title_id>/...` (flat fallbacks supported) and treats any leftover temp state for the ROM as incomplete; see `romm-switch-client/docs/downloads.md`.
 - No duplicate enqueue per session; failed/incomplete items can be retried, completed are blocked. Resumable items show as orange and can be retried manually; they are not auto-queued.
 - Temp manifests load into history as Resumable ("Resume available") and do not auto-queue; 404/tiny preflight triggers one metadata refresh, then fails fast.
 

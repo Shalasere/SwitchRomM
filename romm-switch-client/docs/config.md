@@ -8,7 +8,7 @@
 - `API_TOKEN`: RomM bearer token (OAuth access token or Client API Token on servers supporting them). Takes precedence over `USERNAME`/`PASSWORD`. Set the raw token without the `Bearer` prefix. Credentials are sent only to the configured server origin (same scheme, host and port), including downloads, covers and speed tests. External signed download URLs are requested without RomM credentials.
 - `PLATFORM` (optional): Platform slug to list; leave empty to browse/select in the UI.
 - `DOWNLOAD_DIR` (`sdmc:/romm_cache`): SD base cache. Platform/ROM subfolders are created automatically; temps under `<DOWNLOAD_DIR>/temp/`.
-- `HTTP_TIMEOUT_SECONDS` (`30`): HTTP send/recv timeout.
+- `HTTP_TIMEOUT_SECONDS` (`30`): HTTP connect timeout and stall detection, 1–3600. Invalid values (including `0`) are ignored with a log line.
 - `FAT32_SAFE` (`true`): If true, split into FAT32/DBI-sized parts (`0xFFFF0000`). If false, keep as a single file (no splitting). Multi-part handling still uses DBI archive bit when enabled.
 - `LOG_LEVEL` (`info`): `debug|info|warn|error`.
 - `SPEED_TEST_URL` (blank): Optional URL to fetch ~40MB (Range) for a quick throughput estimate. If set, runs once at startup; if blank, only in-download speeds are shown.
