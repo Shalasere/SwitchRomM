@@ -13,6 +13,7 @@ CXXFLAGS ?= -std=c++17 -Wall -Wextra -I../include -I../tests/include -DUNIT_TEST
 
 TARGET := romm_tests
 SOURCES := ../source/api.cpp \
+           ../source/api_json.cpp \
            ../source/account.cpp \
            ../source/account_store.cpp \
            ../source/pairing.cpp \
@@ -67,7 +68,7 @@ clean:
 	rm -f $(TARGET)
 
 # Real host HTTP/download path: no UNIT_TEST define and no downloader stubs.
-HOST_SOURCES := ../source/api.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
+HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
                 ../source/filesystem.cpp ../source/manifest.cpp ../source/http_common.cpp ../source/http_headers.cpp \
                 ../source/downloader.cpp ../source/queue_store.cpp ../source/speed_test.cpp \
                 host_download.cpp logger_stub.cpp
@@ -84,7 +85,7 @@ live_server: $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cp
 	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(shell pkg-config --libs libcurl)
 
 PAIRING_SOURCES := ../source/account.cpp ../source/account_store.cpp ../source/pairing.cpp ../source/server_url.cpp \
-                   ../source/api.cpp ../source/http_common.cpp ../source/http_headers.cpp host_pairing.cpp logger_stub.cpp
+                   ../source/api.cpp ../source/api_json.cpp ../source/http_common.cpp ../source/http_headers.cpp host_pairing.cpp logger_stub.cpp
 host_pairing: $(PAIRING_SOURCES) $(HOST_HEADERS)
 	$(CXX) -std=c++17 -Wall -Wextra -pthread -I../include $(shell pkg-config --cflags libcurl) -o $@ $(PAIRING_SOURCES) $(shell pkg-config --libs libcurl)
 
