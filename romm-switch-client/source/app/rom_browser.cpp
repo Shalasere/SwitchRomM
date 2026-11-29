@@ -224,23 +224,27 @@ void stashCurrentPlatformLocked(App& app, const std::string& nextPid) {
     pruneOtherPlatforms(app.browser);
 }
 
-// Make a cached list the current platform and show it. The cache entry is consumed.
+// Make a cached list the current platform and show it. The cache entry is removed.
 // Caller holds status.mutex and sets currentIdentifierDigest.
 void showCachedPlatformLocked(App& app, std::unordered_map<std::string, CachedPlatformRoms>::iterator cached,
                               const std::string& pid, const std::string& slug, const std::string& name,
                               uint32_t nowMs) {
+    // Take the entry out before stashing the current platform: the stash inserts into the cache
+    // and prunes it, which can erase this very entry.
+    CachedPlatformRoms entry = std::move(cached->second);
+    app.browser.otherPlatforms.erase(cached);
+
     Status& status = app.status;
     stashCurrentPlatformLocked(app, pid);
-    status.romsAll = std::move(cached->second.games);
+    status.romsAll = std::move(entry.games);
     status.romsAllRevision++;
     rebuildVisibleRomsLocked(app, true);
     status.currentPlatformId = pid;
-    status.currentPlatformSlug = cached->second.slug.empty() ? slug : cached->second.slug;
-    status.currentPlatformName = cached->second.name.empty() ? name : cached->second.name;
+    status.currentPlatformSlug = entry.slug.empty() ? slug : entry.slug;
+    status.currentPlatformName = entry.name.empty() ? name : entry.name;
     status.navStack.clear();
     status.currentView = Status::View::ROMS;
     app.browser.currentFetchedAtMs = nowMs;
-    app.browser.otherPlatforms.erase(cached);
 }
 
 // Decide how to open `pid` when no fetch is running. Returns nullopt when a cached list was
