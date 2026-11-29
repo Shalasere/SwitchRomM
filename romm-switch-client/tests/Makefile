@@ -27,6 +27,7 @@ SOURCES := ../source/api.cpp \
            ../source/self_update.cpp \
            ../source/queue_store.cpp \
            ../source/cover_loader.cpp \
+           ../source/text.cpp \
            ../source/stb_image_impl.cpp \
            ../tests/downloader_stubs.cpp \
            test_api.cpp \
@@ -52,6 +53,7 @@ SOURCES := ../source/api.cpp \
            test_queue_store.cpp \
            test_update.cpp \
            test_self_update.cpp \
+           test_text.cpp \
            logger_stub.cpp
 
 all: $(TARGET)
