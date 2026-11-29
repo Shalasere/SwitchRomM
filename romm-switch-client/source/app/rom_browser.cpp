@@ -77,6 +77,8 @@ RomFetchResult fetchRomPage(const RomFetchRequest& req) {
         return out;
     }
 
+    // The server's offset advances by what it sent, before any client-side filtering below.
+    const size_t receivedCount = page.games.size();
     std::vector<Game> games = std::move(page.games);
     dropOtherPlatforms(games, req.pid, &Game::platformId, "platform_id");
     dropOtherPlatforms(games, req.slug, &Game::platformSlug, "platform_slug");
@@ -101,7 +103,7 @@ RomFetchResult fetchRomPage(const RomFetchRequest& req) {
     out.offset = page.offset;
     out.limit = page.limit;
     out.hasMore = page.hasMore;
-    out.nextOffset = page.offset + page.games.size();
+    out.nextOffset = page.offset + receivedCount;
     out.total = page.total;
     out.totalKnown = page.totalKnown;
     out.games = std::move(games);
