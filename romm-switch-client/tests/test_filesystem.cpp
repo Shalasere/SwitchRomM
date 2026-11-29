@@ -165,8 +165,9 @@ TEST_CASE("Output names keep their extension and stay distinct") {
     REQUIRE(longName.substr(longName.size() - 4) == ".nsp");
 
     // Non-ASCII names survive instead of collapsing to ".bin".
-    REQUIRE(romm::sanitizeRelativePath("\xE3\x83\x87\xE3\x82\xA3\xE3\x82\xB9\xE3\x82\xAF1.bin") ==
-            "\xE3\x83\x87\xE3\x82\xA3\xE3\x82\xB9\xE3\x82\xAF1.bin");
+    REQUIRE(romm::sanitizeRelativePath("\xE3\x83\x87\xE3\x82\xA3\xE3\x82\xB9\xE3\x82\xAF"
+                                       "1.bin") == "\xE3\x83\x87\xE3\x82\xA3\xE3\x82\xB9\xE3\x82\xAF"
+                                                   "1.bin");
 
     // Shortening never splits a UTF-8 character.
     std::string kana;

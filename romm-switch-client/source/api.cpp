@@ -291,9 +291,12 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
     if (resp.statusCode >= 300 && resp.statusCode < 400) {
         std::string location = headerValue(resp.headersRaw, "location");
         if (!location.empty()) {
-            err += " redirect to " + location + " (redirects disabled; auth is not forwarded cross-host)";
+            err += " redirect to " + location +
+                   ". Only a redirect to https on the same server is followed; set the server URL to the address "
+                   "RomM uses.";
         } else {
-            err += " redirect (redirects disabled; auth is not forwarded cross-host)";
+            err += " redirect. Only a redirect to https on the same server is followed; set the server URL to the "
+                   "address RomM uses.";
         }
     }
     if (!resp.body.empty()) {
