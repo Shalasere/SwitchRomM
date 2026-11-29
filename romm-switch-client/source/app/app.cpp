@@ -154,7 +154,10 @@ void logEarlyFrame(App& app) {
 void stopApp(App& app) {
     logLine("Exiting main loop. running=" + std::to_string(app.running));
     stopDownloadWorker();
-    persistQueueState(app.status);
+    // Saving an empty queue deletes the saved one, so only save a queue that was loaded.
+    if (app.storageInitialized) {
+        persistQueueState(app.status);
+    }
     if (app.speedTest.joinable()) {
         app.speedTest.join();
     }
