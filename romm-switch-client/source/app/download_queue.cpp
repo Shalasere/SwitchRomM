@@ -180,7 +180,6 @@ void applyWorkerEvents(Status& status) {
         }
     }
     status.workerEvents.clear();
-    status.workerEventsRevision++;
 }
 
 void openQueue(App& app) {

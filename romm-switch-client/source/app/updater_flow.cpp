@@ -352,7 +352,6 @@ void pollUpdater(App& app) {
                 status.updateLatestTag = check->release.tagName;
                 status.updateLatestName = check->release.name;
                 status.updateLatestPublishedAt = check->release.publishedAt;
-                status.updateReleaseHtmlUrl = check->release.htmlUrl;
                 status.updateAssetName = check->asset.name;
                 status.updateAssetUrl = check->asset.downloadUrl;
                 status.updateAssetSizeBytes = check->asset.sizeBytes;

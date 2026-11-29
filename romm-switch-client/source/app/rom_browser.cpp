@@ -242,7 +242,6 @@ void showCachedPlatformLocked(App& app, std::unordered_map<std::string, CachedPl
     status.currentPlatformId = pid;
     status.currentPlatformSlug = entry.slug.empty() ? slug : entry.slug;
     status.currentPlatformName = entry.name.empty() ? name : entry.name;
-    status.navStack.clear();
     status.currentView = Status::View::ROMS;
     app.browser.currentFetchedAtMs = nowMs;
 }
@@ -256,7 +255,6 @@ std::optional<RomFetchRequest> openFromCacheOrPlanFetchLocked(App& app, const st
     if (status.currentPlatformId == pid && !status.romsAll.empty()) {
         if (nowMs - browser.currentFetchedAtMs <= kPlatformRomsCacheTtlMs) {
             status.currentView = Status::View::ROMS;
-            status.navStack.clear();
             return std::nullopt;
         }
         if (!browser.currentIdentifierDigest.empty()) {
@@ -297,7 +295,6 @@ bool showProbedListLocked(App& app, const RomFetchResult& done) {
     const uint32_t nowMs = SDL_GetTicks();
     if (status.currentPlatformId == done.req.pid && !status.romsAll.empty()) {
         status.currentView = Status::View::ROMS;
-        status.navStack.clear();
         browser.currentFetchedAtMs = nowMs;
         if (!done.identifierDigest.empty()) {
             browser.currentIdentifierDigest = done.identifierDigest;
@@ -367,7 +364,6 @@ void applyFirstPageLocked(App& app, RomFetchResult& done, AppliedRomFetch& appli
     if (!done.identifierDigest.empty()) {
         browser.currentIdentifierDigest = done.identifierDigest;
     }
-    status.navStack.clear();
     status.currentView = Status::View::ROMS;
     browser.remoteSearch.clear();
     browser.nextPageOffset = done.nextOffset;
@@ -475,9 +471,6 @@ void pollPlatformList(App& app) {
     if (result->ok) {
         logLine("Platforms loaded: " + std::to_string(result->platforms.size()));
         status.platforms = std::move(result->platforms);
-        status.platformsReady = true;
-        status.validHost = true;
-        status.validCredentials = true;
         status.selectedPlatformIndex = 0;
         status.currentView = Status::View::PLATFORMS;
         return;

@@ -49,7 +49,6 @@ void requestServerProbe(App& app) {
         std::lock_guard<std::mutex> lock(status.mutex);
         req.generation = ++status.diagnosticsProbeGeneration;
         status.diagnosticsProbeInFlight = true;
-        status.diagnosticsLastProbeMs = SDL_GetTicks();
         status.diagnosticsLastProbeDetail.clear();
     }
     app.serverProbe.submit(req);
@@ -68,7 +67,6 @@ void pollServerProbe(App& app) {
     status.diagnosticsProbeInFlight = false;
     status.diagnosticsServerReachableKnown = true;
     status.diagnosticsServerReachable = probe->ok;
-    status.diagnosticsLastProbeMs = SDL_GetTicks();
     status.diagnosticsLastProbeDetail =
         probe->ok ? probe->detail : probe->detail + " (" + errorCodeLabel(probe->errorInfo.code) + ")";
 }

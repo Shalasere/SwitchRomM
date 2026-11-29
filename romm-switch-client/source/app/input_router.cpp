@@ -141,7 +141,6 @@ bool onRomListAction(App& app, Action action) {
             std::lock_guard<std::mutex> lock(status.mutex);
             status.currentView = Status::View::PLATFORMS;
             app.browser.remoteSearch.clear();
-            status.navStack.clear();
             app.render.traceNextFrames(kTraceFramesAfterNavigation);
             logLine("Back to PLATFORMS.");
             app.viewChangedThisFrame = true;

@@ -36,11 +36,9 @@ struct WorkerEvent {
 };
 
 struct Status {
-    // TODO(thread-safety): use this mutex (or an event queue) to guard shared state between UI and worker.
+    // Guards everything below that is not atomic. The UI thread and the download worker share
+    // this struct; the worker reports UI-facing changes through workerEvents.
     mutable std::mutex mutex;
-
-    bool validHost{false};
-    bool validCredentials{false};
 
     // Current UI/view state
     enum class View {
@@ -76,7 +74,6 @@ struct Status {
     std::string currentPlatformId;
     std::string currentPlatformSlug;
     std::string currentPlatformName;
-    std::vector<View> navStack;                // simple stack for PLATFORMS -> ROMS -> DETAIL navigation
     View prevQueueView{View::ROMS};            // where to return when leaving queue
     View prevDiagnosticsView{View::PLATFORMS}; // where to return when leaving diagnostics
     View prevUpdaterView{View::PLATFORMS};     // where to return when leaving updater
@@ -100,11 +97,6 @@ struct Status {
     bool downloadCompleted{false};
     bool burnInMode{false}; // burn-in prevention "black screen" overlay for DOWNLOADING
 
-    // Async flags (unused/legacy)
-    std::atomic<bool> platformsReady{false};
-    std::atomic<bool> romsReady{false};
-    std::atomic<bool> downloadInProgress{false};
-
     // Network/IO busy indicator for UI throbber.
     std::atomic<bool> netBusy{false};
     std::atomic<uint32_t> netBusySinceMs{0};
@@ -116,14 +108,12 @@ struct Status {
 
     // Worker -> UI event channel for UI-facing status fields.
     std::vector<WorkerEvent> workerEvents;
-    uint64_t workerEventsRevision{0};
 
     // Diagnostics probe state.
     bool diagnosticsServerReachableKnown{false};
     bool diagnosticsServerReachable{false};
     bool diagnosticsProbeInFlight{false};
     uint64_t diagnosticsProbeGeneration{0};
-    uint32_t diagnosticsLastProbeMs{0};
     std::string diagnosticsLastProbeDetail;
 
     // Updater state (GitHub latest release check + staged .nro download)
@@ -133,7 +123,6 @@ struct Status {
     std::string updateLatestTag;
     std::string updateLatestName;
     std::string updateLatestPublishedAt;
-    std::string updateReleaseHtmlUrl;
     std::string updateAssetName;
     std::string updateAssetUrl;
     uint64_t updateAssetSizeBytes{0};
@@ -189,7 +178,6 @@ auto withStatusLock(Status& st, F&& fn) -> decltype(fn()) {
 inline void postWorkerEvent(Status& st, WorkerEvent ev) {
     std::lock_guard<std::mutex> lock(st.mutex);
     st.workerEvents.push_back(std::move(ev));
-    st.workerEventsRevision++;
 }
 
 } // namespace romm

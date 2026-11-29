@@ -318,37 +318,11 @@ bool httpRequest(const std::string& method, const std::string& url,
     return true;
 }
 
-// Streaming variant: delivers body via onData, does not keep the payload in memory.
-bool httpRequestStream(const std::string& method, const std::string& url,
-                       const std::vector<std::pair<std::string, std::string>>& extraHeaders, int timeoutSec,
-                       HttpResponse& resp, const std::function<bool(const char*, size_t)>& onData, std::string& err) {
-    HttpRequestOptions options;
-    options.timeoutSec = timeoutSec;
-    options.keepAlive = false;
-    options.decodeChunked = false;
-
-    ParsedHttpResponse parsed{};
-    if (!romm::httpRequestStreamed(method, url, extraHeaders, options, parsed, onData, err)) {
-        return false;
-    }
-    resp = HttpResponse{};
-    resp.statusCode = parsed.statusCode;
-    resp.statusText = parsed.statusText;
-    resp.headersRaw = parsed.headersRaw;
-    resp.body.clear();
-    return true;
-}
 #else
 // Stubbed httpRequest for UNIT_TEST builds (network not exercised).
 bool httpRequest(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&, int,
                  HttpResponse&, std::string& err, std::atomic<bool>* = nullptr) {
     err = "httpRequest not available in UNIT_TEST build";
-    return false;
-}
-
-bool httpRequestStream(const std::string&, const std::string&, const std::vector<std::pair<std::string, std::string>>&,
-                       int, HttpResponse&, const std::function<bool(const char*, size_t)>&, std::string& err) {
-    err = "httpRequestStream not available in UNIT_TEST build";
     return false;
 }
 
@@ -820,27 +794,6 @@ static std::string buildPlatformRomsQuery(const std::string& serverUrl, const st
     return q.str();
 }
 
-bool fetchPlatformsIdentifiersDigest(const Config& cfg, std::string& outDigest, std::string& outError,
-                                     ErrorInfo* outInfo) {
-    if (outInfo) {
-        *outInfo = ErrorInfo{};
-    }
-    outDigest.clear();
-    HttpResponse resp;
-    std::string err;
-    if (!httpGetJsonWithRetry(cfg.serverUrl + "/api/platforms/identifiers", authorizationHeader(cfg),
-                              cfg.httpTimeoutSeconds, resp, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Network);
-        return false;
-    }
-    if (!parseIdentifiersDigestBody(resp.body, outDigest, err)) {
-        setApiError(outError, outInfo, err, ErrorCategory::Parse);
-        return false;
-    }
-    outError.clear();
-    return true;
-}
-
 bool fetchRomsIdentifiersDigest(const Config& cfg, const std::string& platformId, std::string& outDigest,
                                 std::string& outError, ErrorInfo* outInfo) {
     if (outInfo) {
@@ -898,7 +851,6 @@ bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, Er
     }
     std::lock_guard<std::mutex> lock(status.mutex);
     status.platforms = std::move(platforms);
-    status.platformsReady = true;
     return true;
 }
 
@@ -947,17 +899,6 @@ bool fetchGamesPageForPlatform(const Config& cfg, const std::string& platformId,
     logLine("API: fetched games page offset=" + std::to_string(offset) + " limit=" + std::to_string(limit) +
             " count=" + std::to_string(outPage.games.size()) + " platform=" + platformId);
     outError.clear();
-    return true;
-}
-
-bool fetchGamesForPlatform(const Config& cfg, const std::string& platformId, Status& status, std::string& outError,
-                           ErrorInfo* outInfo) {
-    GamesPage page;
-    if (!fetchGamesPageForPlatform(cfg, platformId, 0, 10000, page, outError, outInfo)) {
-        return false;
-    }
-    status.roms = std::move(page.games);
-    status.romsReady = true;
     return true;
 }
 
