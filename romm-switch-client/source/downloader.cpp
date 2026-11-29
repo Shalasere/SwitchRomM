@@ -644,9 +644,14 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
     }
     const double secs =
         std::max(1e-6, std::chrono::duration<double>(std::chrono::steady_clock::now() - transferStart).count());
-    logLine("Transfer finished: " + std::to_string(received / (1024 * 1024)) + " MiB in " +
-            std::to_string(static_cast<int>(secs)) + " s (" + std::to_string(received / (1024.0 * 1024.0) / secs) +
-            " MiB/s)");
+    char summary[128];
+    const double mib = received / (1024.0 * 1024.0);
+    if (mib >= 1.0) {
+        std::snprintf(summary, sizeof(summary), "%.1f MiB in %.1f s (%.2f MiB/s)", mib, secs, mib / secs);
+    } else {
+        std::snprintf(summary, sizeof(summary), "%.1f KiB in %.1f s (%.2f MiB/s)", received / 1024.0, secs, mib / secs);
+    }
+    logLine(std::string("Transfer finished: ") + summary);
     return true;
 }
 

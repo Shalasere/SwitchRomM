@@ -2337,6 +2337,25 @@ int main(int argc, char** argv) {
 
     romm::LatestJobWorker<PlatformRequest, PlatformResult> platformJobs;
     uint64_t platformGeneration = 0;
+
+    // Fetching a ROM's file list before queueing runs off the UI thread (it can take seconds).
+    struct EnrichRequest {
+        Config config;
+        romm::Game game;
+        uint64_t generation{0};
+    };
+
+    struct EnrichResult {
+        uint64_t generation{0};
+        bool ok{false};
+        romm::Game game;
+        std::string error;
+        romm::ErrorInfo info;
+    };
+
+    romm::LatestJobWorker<EnrichRequest, EnrichResult> enrichJobs;
+    uint64_t enrichGeneration = 0;
+    bool enrichInFlight = false;
     Status status;
     {
         std::lock_guard<std::mutex> lock(status.mutex);
@@ -2935,6 +2954,13 @@ int main(int argc, char** argv) {
         PlatformResult result;
         result.generation = req.generation;
         result.ok = romm::fetchPlatformList(req.config, result.platforms, result.error, &result.info);
+        return result;
+    });
+    enrichJobs.start([](const EnrichRequest& req) {
+        EnrichResult result;
+        result.generation = req.generation;
+        result.game = req.game;
+        result.ok = romm::enrichGameWithFiles(req.config, result.game, result.error, &result.info);
         return result;
     });
     auto submitPlatforms = [&]() {
@@ -3754,6 +3780,75 @@ int main(int argc, char** argv) {
             uint64_t already = status.totalDownloadedBytes.load();
             status.totalDownloadBytes.store(already + remaining);
         };
+        auto enqueueEnrichedRom = [&](romm::Game enriched) {
+            romm::DownloadBundle bundle = romm::buildBundleFromGame(enriched, status.platformPrefs);
+            if (!bundle.files.empty()) {
+                enriched.sizeBytes = bundle.totalSize();
+            }
+            if (!romm::canEnqueueGame(status, enriched)) {
+                romm::logLine("ROM already queued this session: " + enriched.title);
+                gViewTraceFrames = 4;
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lock(status.mutex);
+                for (auto& rg : status.roms) {
+                    if (rg.id == enriched.id) {
+                        rg = enriched;
+                        break;
+                    }
+                }
+                for (auto& mg : status.romsAll) {
+                    if (mg.id == enriched.id) {
+                        mg = enriched;
+                        break;
+                    }
+                }
+                romm::QueueItem qi;
+                qi.game = enriched;
+                qi.bundle = bundle;
+                qi.state = romm::QueueState::Pending;
+                status.downloadQueue.push_back(std::move(qi));
+                status.downloadQueueRevision++;
+                if (filterNeedsState(status.romFilter)) {
+                    rebuildVisibleRomsLocked(false);
+                } else {
+                    status.romsRevision++;
+                }
+                status.selectedQueueIndex = 0;
+                status.queueReorderActive = false;
+                status.downloadCompleted = false; // new work pending, clear stale banner
+                status.prevQueueView = Status::View::DETAIL;
+                status.currentView = Status::View::QUEUE;
+            }
+            recomputeTotals();
+            persistQueueState();
+            romm::logLine("Queued ROM: " + enriched.title +
+                          " | Queue size=" + std::to_string(status.downloadQueue.size()));
+            gViewTraceFrames = 8;
+            viewChangedThisFrame = true;
+        };
+        if (auto enrichedResult = enrichJobs.pollResult()) {
+            if (enrichedResult->generation == enrichGeneration) {
+                enrichInFlight = false;
+                {
+                    std::lock_guard<std::mutex> lock(status.mutex);
+                    status.netBusy = false;
+                    status.netBusyWhat.clear();
+                }
+                if (!enrichedResult->ok) {
+                    std::lock_guard<std::mutex> lock(status.mutex);
+                    status.currentView = Status::View::ERROR;
+                    status.lastError = enrichedResult->error;
+                    status.lastErrorInfo = enrichedResult->info.code == romm::ErrorCode::None
+                                               ? romm::classifyError(enrichedResult->error, romm::ErrorCategory::Data)
+                                               : enrichedResult->info;
+                    romm::logLine("Failed to enrich ROM with files: " + enrichedResult->error);
+                } else {
+                    enqueueEnrichedRom(std::move(enrichedResult->game));
+                }
+            }
+        }
 
         {
             std::lock_guard<std::mutex> lock(status.mutex);
@@ -4138,67 +4233,19 @@ int main(int argc, char** argv) {
                                 sel = status.selectedRomIndex;
                             }
                         }
-                        if (sel >= 0) {
-                            romm::Game enriched;
+                        if (sel >= 0 && !enrichInFlight) {
+                            EnrichRequest req;
                             {
                                 std::lock_guard<std::mutex> lock(status.mutex);
-                                enriched = status.roms[sel];
+                                req.game = status.roms[sel];
+                                status.netBusy = true;
+                                status.netBusyWhat = "Fetching file list...";
+                                status.netBusySinceMs = SDL_GetTicks();
                             }
-                            std::string err;
-                            romm::ErrorInfo errInfo;
-                            if (!romm::enrichGameWithFiles(config, enriched, err, &errInfo)) {
-                                std::lock_guard<std::mutex> lock(status.mutex);
-                                status.currentView = Status::View::ERROR;
-                                status.lastError = err;
-                                status.lastErrorInfo = errInfo.code == romm::ErrorCode::None
-                                                           ? romm::classifyError(err, romm::ErrorCategory::Data)
-                                                           : errInfo;
-                                romm::logLine("Failed to enrich ROM with files: " + err);
-                                break;
-                            }
-                            romm::DownloadBundle bundle = romm::buildBundleFromGame(enriched, status.platformPrefs);
-                            if (!bundle.files.empty()) {
-                                enriched.sizeBytes = bundle.totalSize();
-                            }
-                            if (!romm::canEnqueueGame(status, enriched)) {
-                                romm::logLine("ROM already queued this session: " + enriched.title);
-                                gViewTraceFrames = 4;
-                                break;
-                            }
-                            {
-                                std::lock_guard<std::mutex> lock(status.mutex);
-                                if (sel >= 0 && sel < (int)status.roms.size()) {
-                                    status.roms[sel] = enriched;
-                                }
-                                for (auto& mg : status.romsAll) {
-                                    if (mg.id == enriched.id) {
-                                        mg = enriched;
-                                        break;
-                                    }
-                                }
-                                romm::QueueItem qi;
-                                qi.game = enriched;
-                                qi.bundle = bundle;
-                                qi.state = romm::QueueState::Pending;
-                                status.downloadQueue.push_back(std::move(qi));
-                                status.downloadQueueRevision++;
-                                if (filterNeedsState(status.romFilter)) {
-                                    rebuildVisibleRomsLocked(false);
-                                } else {
-                                    status.romsRevision++;
-                                }
-                                status.selectedQueueIndex = 0;
-                                status.queueReorderActive = false;
-                                status.downloadCompleted = false; // new work pending, clear stale banner
-                                status.prevQueueView = Status::View::DETAIL;
-                                status.currentView = Status::View::QUEUE;
-                            }
-                            recomputeTotals();
-                            persistQueueState();
-                            romm::logLine("Queued ROM: " + enriched.title +
-                                          " | Queue size=" + std::to_string(status.downloadQueue.size()));
-                            gViewTraceFrames = 8;
-                            viewChangedThisFrame = true;
+                            req.config = session.snapshot();
+                            req.generation = ++enrichGeneration;
+                            enrichInFlight = true;
+                            enrichJobs.submit(std::move(req));
                         }
                     } else if (currentView == Status::View::DIAGNOSTICS) {
                         exportDiagnosticsSummary();
@@ -4603,6 +4650,7 @@ exit_app:
     }
     account.shutdown();
     platformJobs.stop();
+    enrichJobs.stop();
     romFetchJobs.stop();
     remoteSearchJobs.stop();
     diagProbeJobs.stop();
