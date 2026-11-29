@@ -72,11 +72,11 @@ static std::string buildHttpFailure(const HttpResponse& resp) {
     std::string err =
         "HTTP " + std::to_string(resp.statusCode) + (resp.statusText.empty() ? "" : (" " + resp.statusText));
     if (resp.statusCode >= 300 && resp.statusCode < 400) {
-        if (!resp.location.empty()) {
-            err += " redirect to " + resp.location + " (redirects disabled; auth is not forwarded cross-host)";
-        } else {
-            err += " redirect (redirects disabled; auth is not forwarded cross-host)";
-        }
+        // Only http->https on the same server is followed (in the HTTP layer); anything else could
+        // send the login somewhere else, so it is reported instead.
+        err += " redirect" + (resp.location.empty() ? std::string() : " to " + resp.location) +
+               ". Only a redirect to https on the same server is followed; set the server URL to the address "
+               "RomM uses.";
     }
     if (!resp.body.empty()) {
         err += " body: " + resp.body.substr(0, resp.body.size() > 256 ? 256 : resp.body.size());

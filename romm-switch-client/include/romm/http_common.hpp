@@ -59,6 +59,13 @@ bool httpRequestStreamed(const std::string& method, const std::string& url,
                          const std::function<bool(const char*, size_t)>& onData, std::string& err,
                          ErrorInfo* outError = nullptr);
 
+// The redirect target if `status`/`location` is the server moving a plain-http request to https on
+// the same host and the default https port, and the request may be repeated there (GET/HEAD, or a
+// 307/308). Such a redirect is followed once, with credentials: they stay with the same server and
+// the connection becomes encrypted. Every other redirect is refused.
+bool httpsUpgradeTarget(const std::string& method, const std::string& url, int status, const std::string& location,
+                        std::string& target);
+
 // Initialise libcurl once, at startup, before any worker thread makes a request. Requests also
 // call it, so skipping it is safe; calling it first keeps initialisation off the worker threads.
 bool httpInit(std::string& err);
