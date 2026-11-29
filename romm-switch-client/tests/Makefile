@@ -29,6 +29,7 @@ SOURCES := ../source/api.cpp \
            ../source/self_update.cpp \
            ../source/queue_store.cpp \
            ../source/cover_loader.cpp \
+           ../source/download_storage.cpp \
            ../source/text.cpp \
            ../source/stb_image_impl.cpp \
            ../tests/downloader_stubs.cpp \
@@ -70,7 +71,7 @@ clean:
 # Real host HTTP/download path: no UNIT_TEST define and no downloader stubs.
 HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/planner.cpp ../source/platform_prefs.cpp \
                 ../source/filesystem.cpp ../source/manifest.cpp ../source/http_common.cpp ../source/http_headers.cpp \
-                ../source/downloader.cpp ../source/queue_store.cpp ../source/speed_test.cpp \
+                ../source/downloader.cpp ../source/download_storage.cpp ../source/download_transfer.cpp ../source/queue_store.cpp ../source/speed_test.cpp \
                 host_download.cpp logger_stub.cpp
 HOST_HEADERS := $(wildcard ../include/romm/*.hpp)
 host_download: $(HOST_SOURCES) $(HOST_HEADERS)
