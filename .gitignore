@@ -18,6 +18,8 @@ SwitchRomM.code-workspace
 !romm-switch-client/romfs/
 romm-switch-client/romfs/*
 !romm-switch-client/romfs/.gitkeep
+!romm-switch-client/romfs/HD44780_font.txt
+!romm-switch-client/romfs/platform_prefs.json
 romm-switch-client/tests/host_download
 romm-switch-client/tests/live_server
 **/auth.json

@@ -1,5 +1,6 @@
 #include "catch.hpp"
 #include "romm/planner.hpp"
+#include "romm/platform_prefs.hpp"
 
 namespace {
 romm::RomFile file(const std::string& id, const std::string& name, uint64_t size, const std::string& path = "",
@@ -64,4 +65,16 @@ TEST_CASE("All files mode retains multiple discs and ignores documentation") {
     const auto plan = romm::buildBundleFromGame(game, prefs);
     REQUIRE(plan.files.size() == 2);
     REQUIRE(plan.totalSize() == 300);
+}
+
+TEST_CASE("Shipped romfs platform preferences parse with per-platform rules") {
+    // Run from tests/ (like the sample-config test); this is the file packed into the NRO's RomFS.
+    romm::PlatformPrefs prefs;
+    std::string err;
+    REQUIRE(romm::loadPlatformPrefs("romfs", "", "../romfs/platform_prefs.json", prefs, err));
+    REQUIRE(prefs.bySlug.count("psx") == 1);
+    REQUIRE(prefs.bySlug.at("psx").mode == "bundle_best");
+    REQUIRE(prefs.bySlug.at("psx").preferExt.front() == ".chd");
+    REQUIRE(prefs.bySlug.at("switch").mode == "single_best");
+    REQUIRE(prefs.bySlug.size() > 10);
 }
