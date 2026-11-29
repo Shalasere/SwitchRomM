@@ -57,10 +57,10 @@ bool writeTextFileEnsureParent(const std::string& path, const std::string& text)
     if (!f) {
         return false;
     }
-    std::fwrite(text.data(), 1, text.size(), f);
-    std::fwrite("\n", 1, 1, f);
-    std::fclose(f);
-    return true;
+    bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    ok = std::fwrite("\n", 1, 1, f) == 1 && ok;
+    ok = std::fclose(f) == 0 && ok;
+    return ok;
 }
 
 void removeFileBestEffort(const std::string& path) {

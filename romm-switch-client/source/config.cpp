@@ -1,6 +1,8 @@
 #include "romm/config.hpp"
 #include "romm/logger.hpp"
 #include "mini/json.hpp"
+#include <cerrno>
+#include <cstdlib>
 #include <fstream>
 #include <cctype>
 #include <sstream>
@@ -143,7 +145,14 @@ static bool parseEnvStream(std::istream& in, Config& outCfg) {
         } else if (key == "download_dir") {
             outCfg.downloadDir = val;
         } else if (key == "http_timeout_seconds") {
-            outCfg.httpTimeoutSeconds = std::atoi(val.c_str());
+            char* end = nullptr;
+            errno = 0;
+            long secs = std::strtol(val.c_str(), &end, 10);
+            if (errno == 0 && end != val.c_str() && *end == '\0' && secs >= 0 && secs <= 3600) {
+                outCfg.httpTimeoutSeconds = static_cast<int>(secs);
+            } else {
+                logLine("Ignoring invalid HTTP_TIMEOUT_SECONDS: " + val);
+            }
         } else if (key == "fat32_safe") {
             std::string v = toLower(val);
             outCfg.fat32Safe = (v == "1" || v == "true" || v == "yes");

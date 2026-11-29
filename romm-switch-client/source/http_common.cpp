@@ -631,7 +631,11 @@ static bool setupCurlRequest(CURL* easy, const std::string& method, const std::s
     if (options.followRedirects) {
         curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 5L);
         // Allow redirecting only to HTTP(S).
+#if LIBCURL_VERSION_NUM >= 0x075500
+        curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
         curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+#endif
     }
     curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);

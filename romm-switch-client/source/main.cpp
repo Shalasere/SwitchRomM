@@ -1265,7 +1265,7 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
         }
     };
 
-    auto drawFooterBar = [&](const std::string& left, const std::string& right) {
+    auto drawFooterBar = [&](const std::string& left) {
         SDL_Rect bar{0, 720 - 48, 1280, 48};
         SDL_SetRenderDrawColor(renderer, footerBar.r, footerBar.g, footerBar.b, 255);
         SDL_RenderFillRect(renderer, &bar);
@@ -2212,7 +2212,7 @@ static void renderStatus(SDL_Renderer* renderer, const Status& status, const Con
     }
     if (!controls.empty()) {
         // Draw only the left footer text here; status is drawn with fixed positioning below.
-        drawFooterBar(controls, "");
+        drawFooterBar(controls);
         if (snap.view == Status::View::ROMS) {
             SDL_Color hint{200, 220, 255, 255};
             const int labelX = 960;

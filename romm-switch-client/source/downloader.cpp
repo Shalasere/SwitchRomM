@@ -378,12 +378,15 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
     // Buffered writer that keeps one part file open at a time.
     FILE* partFile = nullptr;
     int currentPart = -1;
-    auto closePart = [&]() {
+    // fclose flushes the large stdio buffer, so its result reports real write failures.
+    auto closePart = [&]() -> bool {
+        bool flushed = true;
         if (partFile) {
-            fclose(partFile);
+            flushed = fclose(partFile) == 0;
             partFile = nullptr;
             currentPart = -1;
         }
+        return flushed;
     };
     auto writeSpan = [&](uint64_t& globalOffset, const char* data, size_t len) -> bool {
         size_t remaining = len;
@@ -404,7 +407,11 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
                     closePart();
                     return false;
                 }
-                closePart();
+                if (!closePart()) {
+                    err = "Write failed (flush)";
+                    logLine("Flush failed while switching part files");
+                    return false;
+                }
                 std::string partName = (partIdx < 10 ? "0" : "") + std::to_string(partIdx);
                 std::string partPath = tmpDir + "/" + partName + ".part";
                 partFile = fopen(partPath.c_str(), "r+b");
@@ -576,7 +583,10 @@ static bool streamDownload(const std::string& url, const std::string& authorizat
         closePart();
         return false;
     }
-    closePart();
+    if (!closePart() && ok) {
+        ok = false;
+        streamErr = "Write failed (flush)";
+    }
 
     if (!ok) {
         if (streamErr == "Cancelled" || gCtx.stopRequested.load()) {
@@ -1173,7 +1183,7 @@ static DownloadBundle bundleFromGame(const Game& g) {
 
 // Download a bundle (supports multiple files iteratively).
 static bool downloadBundle(const DownloadBundle& bundle, Status& status, const Config& cfg) {
-    DownloadBundle b = bundle;
+    const DownloadBundle& b = bundle;
     if (b.files.empty()) {
         logLine("Bundle has no files; falling back to single file from game metadata");
         return false;

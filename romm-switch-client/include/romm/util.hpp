@@ -11,9 +11,10 @@ namespace romm::util {
 inline std::string base64Encode(const std::string& in) {
     static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
-    int val = 0, valb = -6;
+    uint32_t val = 0;
+    int valb = -6;
     for (uint8_t c : in) {
-        val = (val << 8) + c;
+        val = (val << 8) | c;
         valb += 8;
         while (valb >= 0) {
             out.push_back(tbl[(val >> valb) & 0x3F]);

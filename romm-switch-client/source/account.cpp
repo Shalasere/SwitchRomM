@@ -3,7 +3,8 @@
 
 namespace romm {
 AccountController::AccountController(std::string path, PairingTransport transport) : path_(std::move(path)) {
-    jobs_.start([transport](const PairingRequest& req) { return requestPairing(req, transport); });
+    jobs_.start(
+        [transport = std::move(transport)](const PairingRequest& req) { return requestPairing(req, transport); });
 }
 
 AccountController::~AccountController() {
@@ -111,6 +112,9 @@ void AccountController::exchange(const std::string& server, const std::string& c
 }
 
 void AccountController::persistCredential() {
+    if (!pendingSave_) {
+        return;
+    }
     AccountRecord next{*pendingSave_, false, record_.useSavedServer};
     std::string err;
     if (!saveAccountRecord(path_, next, err)) {

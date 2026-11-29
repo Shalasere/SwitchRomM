@@ -97,6 +97,11 @@ TEST_CASE("decodeChunkedBody bad CRLF after chunk") {
 TEST_CASE("base64Encode matches expected") {
     REQUIRE(romm::util::base64Encode("user:pass") == "dXNlcjpwYXNz");
     REQUIRE(romm::util::base64Encode("") == "");
+    // Padding cases and a long input (accumulator must not overflow).
+    REQUIRE(romm::util::base64Encode("a") == "YQ==");
+    REQUIRE(romm::util::base64Encode("ab") == "YWI=");
+    REQUIRE(romm::util::base64Encode("\xff\xfe\xfd") == "//79");
+    REQUIRE(romm::util::base64Encode(std::string(300, '\xff')) == std::string(400, '/'));
 }
 
 TEST_CASE("urlEncode handles safe and unsafe chars") {

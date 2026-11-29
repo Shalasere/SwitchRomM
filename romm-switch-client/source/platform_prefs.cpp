@@ -31,7 +31,8 @@ PlatformPrefs defaultPlatformPrefs() {
     prefs.defaultIgnoreExt = {".nfo", ".txt", ".md", ".pdf", ".jpg", ".png", ".webp", ".db", ".xml", ".json", ".log"};
     prefs.bySlug["switch"] = PlatformPref{/*mode*/ "single_best",
                                           /*preferExt*/ {".xci", ".nsp"},
-                                          /*ignoreExt*/ {}};
+                                          /*ignoreExt*/ {},
+                                          /*avoidNameTokens*/ {}};
     return prefs;
 }
 
