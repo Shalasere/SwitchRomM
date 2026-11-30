@@ -8,7 +8,7 @@
 
 namespace romm {
 
-DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
+DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs, const std::string& modeOverride) {
     DownloadBundle bundle;
     bundle.romId = g.id;
     bundle.title = g.title;
@@ -19,6 +19,9 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
         if (!it->second.mode.empty()) {
             bundle.mode = it->second.mode;
         }
+    }
+    if (!modeOverride.empty()) {
+        bundle.mode = modeOverride;
     }
     // Filter files by category=game
     std::vector<RomFile> gameFiles;

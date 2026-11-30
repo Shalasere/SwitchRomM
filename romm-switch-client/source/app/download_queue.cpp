@@ -34,7 +34,7 @@ void enqueueEnrichedRom(App& app, Game enriched) {
     Status& status = app.status;
     DownloadBundle bundle;
     {
-        bundle = buildBundleFromGame(enriched, status.platformPrefs);
+        bundle = buildBundleFromGame(enriched, status.platformPrefs, app.config.downloadMode);
     }
     if (!bundle.files.empty()) {
         enriched.sizeBytes = bundle.totalSize();

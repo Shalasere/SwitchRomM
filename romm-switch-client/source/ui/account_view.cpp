@@ -80,7 +80,7 @@ void drawAccountView(const FrameContext& frame, ViewChrome& chrome) {
     } else {
         drawText(renderer, kLeft, y, account.signedIn ? "Signed in" : "Not paired", kAccountWhite, 3);
         y += 58;
-        drawText(renderer, kLeft, y, "A: Pair this Switch using browser approval", kAccountWhite);
+        drawText(renderer, kLeft, y, buttonText(frame, "A: Pair this Switch using browser approval"), kAccountWhite);
         y += 38;
         drawText(renderer, kLeft, y, "Y: Enter a token pairing code from RomM", kAccountWhite);
         y += 38;

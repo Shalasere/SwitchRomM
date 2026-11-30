@@ -325,6 +325,28 @@ static bool parseJsonObject(json::Value obj, Config& outCfg, std::string& outErr
     getStr("platform_prefs_mode", outCfg.platformPrefsMode);
     getStr("platform_prefs_sd", outCfg.platformPrefsPathSd);
     getStr("platform_prefs_romfs", outCfg.platformPrefsPathRomfs);
+
+    // Written by the Settings screen.
+    if (auto swap = obj["swap_ab"].boolean()) {
+        outCfg.swapAB = *swap;
+    }
+    if (auto mode = obj["download_mode"].string()) {
+        if (mode->empty() || *mode == "single_best" || *mode == "bundle_best" || *mode == "all_files") {
+            outCfg.downloadMode = *mode;
+        } else {
+            logWarn("Ignoring unknown download_mode \"" + *mode + "\"");
+        }
+    }
+    if (auto minutes = obj["burn_in_minutes"].integer()) {
+        if (*minutes >= 0 && *minutes <= 60) {
+            outCfg.burnInMinutes = static_cast<int>(*minutes);
+        } else {
+            logWarn("Ignoring burn_in_minutes outside 0-60");
+        }
+    }
+    if (auto speedTest = obj["speed_test_on_start"].boolean()) {
+        outCfg.speedTestOnStart = *speedTest;
+    }
     return true;
 }
 
@@ -444,6 +466,45 @@ static bool migrateEnvFile(const std::string& envPath, const std::string& jsonPa
         logWarn("Converted .env into config.json but could not rename it: " + ec.message());
     } else {
         logLine("Converted .env into config.json; the old file is now .env.migrated.");
+    }
+    return true;
+}
+
+bool saveSettings(const Config& cfg, std::string& outError, const std::string& jsonPath) {
+    outError.clear();
+    json::Builder b;
+    json::Node root = b.object();
+    root.set("schema_version", kConfigSchemaCurrent);
+    std::error_code ec;
+    if (std::filesystem::exists(jsonPath, ec)) {
+        std::string text;
+        {
+            std::ifstream in(jsonPath, std::ios::binary);
+            text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        }
+        json::Document doc;
+        int schema = kConfigSchemaLegacy;
+        if (!doc.parse(text, &outError) || !doc.root().isObject() || !readSchemaVersion(doc.root(), schema, outError)) {
+            outError = "config.json could not be read, so settings were not saved: " + outError;
+            return false;
+        }
+        // Everything else in the file is kept, under its current name.
+        for (auto [key, value] : doc.root().members()) {
+            if (key != "schema_version") {
+                root.set((schema == kConfigSchemaLegacy ? canonicalKey(key) : key).c_str(), value);
+            }
+        }
+    }
+    root.set("swap_ab", cfg.swapAB)
+        .set("fat32_safe", cfg.fat32Safe)
+        .set("download_dir", cfg.downloadDir)
+        .set("download_mode", cfg.downloadMode)
+        .set("burn_in_minutes", cfg.burnInMinutes)
+        .set("log_level", cfg.logLevel)
+        .set("speed_test_on_start", cfg.speedTestOnStart);
+    if (!replaceFile(jsonPath, b.write(root, true) + "\n")) {
+        outError = "Could not write " + jsonPath;
+        return false;
     }
     return true;
 }

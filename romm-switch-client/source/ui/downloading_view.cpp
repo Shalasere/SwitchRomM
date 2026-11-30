@@ -71,7 +71,8 @@ void drawProgress(const FrameContext& frame) {
     }
     if (allDone) {
         drawText(renderer, outline.x, outline.y - 28, "Downloads complete", kWhite);
-        drawText(renderer, outline.x, outline.y + 50, "All files finalized. Press B to return.", kWhite);
+        drawText(renderer, outline.x, outline.y + 50, buttonText(frame, "All files finalized. Press B to return."),
+                 kWhite);
         return;
     }
 

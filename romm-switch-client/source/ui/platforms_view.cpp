@@ -22,7 +22,7 @@ void drawPlatformsView(const FrameContext& frame, ViewChrome& chrome) {
             chrome.header += "  RomM Platform: " + fitText(serverName, 224);
         }
     }
-    chrome.controls = "A=open Y=queue Minus=account R=diagnostics L=updater Plus=exit D-Pad=scroll";
+    chrome.controls = "A=open Y=queue Minus=account R=diagnostics L=updater ZR=settings Plus=exit";
 
     const int panelHeight = std::max(kMinPanelHeight, static_cast<int>(snap.platforms.size()) * kRowHeight + 32);
     fillRect(frame.renderer, SDL_Rect{48, 60, 560, panelHeight}, SDL_Color{24, 70, 140, 180});

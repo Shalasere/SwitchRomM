@@ -48,6 +48,8 @@ struct ScreenSnapshot {
     int selectedPlatformIndex{0};
     int selectedRomIndex{0};
     int selectedQueueIndex{0};
+    int selectedSettingIndex{0};
+    std::string settingsMessage;
     std::string currentPlatformName;
     std::string romSearchQuery;
     RomFilter romFilter{RomFilter::All};
@@ -114,6 +116,10 @@ void drawDiagnosticsView(const FrameContext& frame, ViewChrome& chrome);
 void drawUpdaterView(const FrameContext& frame, ViewChrome& chrome);
 void drawErrorView(const FrameContext& frame, ViewChrome& chrome);
 void drawAccountView(const FrameContext& frame, ViewChrome& chrome);
+void drawSettingsView(const FrameContext& frame, ViewChrome& chrome);
+
+// On-screen text naming the A or B button, with the two names exchanged when "Swap A and B" is on.
+std::string buttonText(const FrameContext& frame, const std::string& text);
 
 // Burn-in mode replaces the whole DOWNLOADING screen with a box bouncing on black.
 void drawBurnInScreen(const FrameContext& frame);

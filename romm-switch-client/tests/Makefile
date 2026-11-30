@@ -24,7 +24,7 @@ APP_SOURCES := api.cpp api_json.cpp account.cpp account_store.cpp pairing.cpp se
                platform_prefs.cpp config.cpp filesystem.cpp manifest.cpp http_common.cpp http_headers.cpp \
                update.cpp self_update.cpp queue_store.cpp cover_loader.cpp download_storage.cpp \
                download_transfer.cpp file_download.cpp download_manager.cpp speed_test.cpp text.cpp stb_image_impl.cpp \
-               json.cpp rom_detail_json.cpp
+               json.cpp rom_detail_json.cpp settings.cpp
 TEST_SOURCES := $(wildcard test_*.cpp) logger_stub.cpp
 
 TARGET := romm_tests
