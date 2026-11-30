@@ -47,7 +47,8 @@ int main(int argc, char** argv) {
             romm::handlePendingInput(app);
             romm::startBurnInWhenIdle(app);
             romm::repeatHeldScroll(app, video.pad);
-            romm::ui::renderFrame(video.renderer, app.status, app.config, app.account.snapshot(), app.render);
+            romm::ui::renderFrame(video.renderer, app.status, app.downloads, app.config, app.account.snapshot(),
+                                  app.render);
             romm::logEarlyFrame(app);
         }
     }

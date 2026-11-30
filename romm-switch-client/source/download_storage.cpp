@@ -1,9 +1,7 @@
 #include "romm/download_storage.hpp"
 
-#include "romm/downloader.hpp"
 #include "romm/filesystem.hpp"
 #include "romm/logger.hpp"
-#include "romm/status.hpp"
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -416,7 +414,8 @@ DownloadBundle singleFileBundle(const Game& g) {
     return b;
 }
 
-bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError) {
+bool loadLocalManifests(const Config& cfg, const std::vector<QueueItem>& queue, std::vector<QueueItem>& history,
+                        std::string& outError) {
     namespace fs = std::filesystem;
     outError.clear();
     const fs::path tempRoot = fs::path(cfg.downloadDir) / "temp";
@@ -466,41 +465,20 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
         logLine("Temp scan stopped early (" + scanEc.message() + "); some resumable downloads may be missing.");
     }
 
-    std::lock_guard<std::mutex> lock(status.mutex);
+    // The same download: same ROM (or file name for manifests without one) and same file.
+    auto matches = [](const QueueItem& qi, const Manifest& m) {
+        if (!m.rommId.empty() ? qi.game.id != m.rommId : qi.game.fsName != m.fsName) {
+            return false;
+        }
+        return m.fileId.empty() || qi.game.fileId == m.fileId;
+    };
     for (const auto& found : manifests) {
         const Manifest& m = found.manifest;
-        auto alreadyQ =
-            std::find_if(status.downloadQueue.begin(), status.downloadQueue.end(), [&](const QueueItem& qi) {
-                if (!m.rommId.empty()) {
-                    if (qi.game.id != m.rommId) {
-                        return false;
-                    }
-                } else if (qi.game.fsName != m.fsName) {
-                    return false;
-                }
-                if (!m.fileId.empty()) {
-                    return qi.game.fileId == m.fileId;
-                }
-                return true;
-            });
-        if (alreadyQ != status.downloadQueue.end()) {
-            continue;
-        }
-        auto already =
-            std::find_if(status.downloadHistory.begin(), status.downloadHistory.end(), [&](const QueueItem& qi) {
-                if (!m.rommId.empty()) {
-                    if (qi.game.id != m.rommId) {
-                        return false;
-                    }
-                } else if (qi.game.fsName != m.fsName) {
-                    return false;
-                }
-                if (!m.fileId.empty()) {
-                    return qi.game.fileId == m.fileId;
-                }
-                return true;
-            });
-        if (already != status.downloadHistory.end()) {
+        auto sameDownload = [&](const QueueItem& qi) {
+            return matches(qi, m);
+        };
+        if (std::any_of(queue.begin(), queue.end(), sameDownload) ||
+            std::any_of(history.begin(), history.end(), sameDownload)) {
             continue;
         }
         QueueItem qi;
@@ -524,10 +502,7 @@ bool loadLocalManifests(Status& status, const Config& cfg, std::string& outError
             qi.state = QueueState::Failed;
             qi.error = m.failureReason;
         }
-        status.downloadHistory.push_back(qi);
-    }
-    if (!manifests.empty()) {
-        status.downloadHistoryRevision++;
+        history.push_back(qi);
     }
     return true;
 }

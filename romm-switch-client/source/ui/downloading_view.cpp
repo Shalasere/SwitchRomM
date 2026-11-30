@@ -33,11 +33,22 @@ std::string speedSuffix(double mbps) {
     return oss.str();
 }
 
+// The run is over with a verdict: everything downloaded, or something failed. Decided from the
+// run's state rather than byte counts, which are zero when every item failed before any data.
+bool runEnded(const ScreenSnapshot& snap) {
+    const DownloadProgress& d = snap.download;
+    if (d.running || snap.queueCount > 0) {
+        return false;
+    }
+    return d.completed || d.failed || (d.totalBytes > 0 && d.totalDone >= d.totalBytes);
+}
+
 std::string currentItemTitle(const ScreenSnapshot& snap) {
-    std::string title = "Downloading " + snap.currentDownloadTitle;
-    if (snap.currentDownloadFileCount > 1) {
-        const int fileNumber = std::clamp(snap.currentDownloadIndex + 1, 1, snap.currentDownloadFileCount);
-        title += "  (" + std::to_string(fileNumber) + "/" + std::to_string(snap.currentDownloadFileCount) + ")";
+    const DownloadProgress& d = snap.download;
+    std::string title = "Downloading " + d.title;
+    if (d.fileCount > 1) {
+        const size_t fileNumber = std::clamp<size_t>(d.fileIndex + 1, 1, d.fileCount);
+        title += "  (" + std::to_string(fileNumber) + "/" + std::to_string(d.fileCount) + ")";
     }
     return title;
 }
@@ -45,17 +56,17 @@ std::string currentItemTitle(const ScreenSnapshot& snap) {
 void drawProgress(const FrameContext& frame) {
     const ScreenSnapshot& snap = frame.snap;
     SDL_Renderer* renderer = frame.renderer;
-    const uint64_t totalBytes = snap.totalDownloadBytes;
-    const uint64_t totalDone = snap.overallDownloadedBytes();
-    const uint64_t currentBytes = snap.currentDownloadSize;
-    const uint64_t currentDone = snap.currentDownloadedBytes;
+    const DownloadProgress& d = snap.download;
+    const uint64_t totalBytes = d.totalBytes;
+    const uint64_t totalDone = d.totalDone;
+    const uint64_t currentBytes = d.fileBytes;
+    const uint64_t currentDone = d.fileDone;
     const SDL_Rect outline{(kScreenWidth - kBarWidth) / 2, kScreenHeight / 2 - 20, kBarWidth, kBarHeight};
 
-    const bool allDone =
-        snap.downloadCompleted || (totalDone >= totalBytes && snap.queueCount == 0 && !snap.downloadWorkerRunning);
-    if (allDone && snap.lastDownloadFailed) {
+    const bool allDone = runEnded(snap);
+    if (allDone && d.failed) {
         drawText(renderer, outline.x, outline.y - 28, "Downloads finished with failures", kWhite);
-        drawText(renderer, outline.x, outline.y + 50, snap.lastDownloadError, kErrorColor);
+        drawText(renderer, outline.x, outline.y + 50, d.error, kErrorColor);
         return;
     }
     if (allDone) {
@@ -80,7 +91,7 @@ void drawProgress(const FrameContext& frame) {
     }
     drawText(renderer, outline.x, outline.y + 80,
              "Overall  " + std::to_string(static_cast<int>(overall * 100.0f)) + "% (" + humanSize(totalDone) + " / " +
-                 humanSize(totalBytes) + ")" + speedSuffix(snap.lastSpeedMBps),
+                 humanSize(totalBytes) + ")" + speedSuffix(d.speedMBps),
              kWhite);
     if (totalDone == 0) {
         static const char* const kDots[] = {"", ".", "..", "..."};
@@ -88,11 +99,11 @@ void drawProgress(const FrameContext& frame) {
         drawText(renderer, outline.x, outline.y + 110, std::string("Connecting") + kDots[phase] + " waiting for data",
                  kHintColor);
     }
-    if (snap.waitingForNetwork) {
+    if (d.waitingForNetwork) {
         drawText(renderer, outline.x, outline.y + 140, kWaitingForNetwork, kHintColor);
     }
-    if (snap.lastDownloadFailed) {
-        drawText(renderer, outline.x, outline.y + 110, "Failed: " + snap.lastDownloadError, kErrorColor);
+    if (d.failed) {
+        drawText(renderer, outline.x, outline.y + 110, "Failed: " + d.error, kErrorColor);
     }
 }
 
@@ -101,16 +112,16 @@ void drawWaitingForData(const FrameContext& frame) {
     const ScreenSnapshot& snap = frame.snap;
     const int x = kScreenWidth / 2 - 120;
     const int y = kScreenHeight / 2;
-    const bool resuming = snap.currentDownloadedBytes > 0;
+    const DownloadProgress& d = snap.download;
+    const bool resuming = d.fileDone > 0;
     drawText(frame.renderer, x, y - 40, resuming ? "Resuming download..." : "Connecting...", kWhite);
     drawText(frame.renderer, x, y,
-             resuming ? ("Already have " + humanSize(snap.currentDownloadedBytes) + " on disk") : "Waiting for data...",
-             kWhite);
-    if (snap.waitingForNetwork) {
+             resuming ? ("Already have " + humanSize(d.fileDone) + " on disk") : "Waiting for data...", kWhite);
+    if (d.waitingForNetwork) {
         drawText(frame.renderer, x, y + 60, kWaitingForNetwork, kHintColor);
     }
-    if (snap.lastDownloadFailed) {
-        drawText(frame.renderer, x, y + 30, "Failed: " + snap.lastDownloadError, kErrorColor);
+    if (d.failed) {
+        drawText(frame.renderer, x, y + 30, "Failed: " + d.error, kErrorColor);
     }
 }
 
@@ -119,7 +130,7 @@ void drawWaitingForData(const FrameContext& frame) {
 void drawDownloadingView(const FrameContext& frame, ViewChrome& chrome) {
     chrome.header = "DOWNLOADING";
     chrome.controls = frame.snap.burnInMode ? "R=burn-in off B=back Plus=exit" : "R=burn-in B=back Plus=exit";
-    if (frame.snap.totalDownloadBytes > 0) {
+    if (frame.snap.download.totalBytes > 0 || runEnded(frame.snap)) {
         drawProgress(frame);
     } else {
         drawWaitingForData(frame);
@@ -192,17 +203,17 @@ void moveBox(BurnInBox& box, int width, int height) {
 void drawBurnInScreen(const FrameContext& frame) {
     const ScreenSnapshot& snap = frame.snap;
     SDL_Renderer* renderer = frame.renderer;
-    const uint64_t totalBytes = snap.totalDownloadBytes;
-    const uint64_t totalDone = snap.overallDownloadedBytes();
-    const bool idle = !snap.downloadWorkerRunning && snap.queueCount == 0;
-    const bool finished = idle && (snap.downloadCompleted || (totalBytes > 0 && totalDone >= totalBytes));
-    const bool empty = idle && !snap.downloadCompleted && totalBytes == 0;
+    const DownloadProgress& d = snap.download;
+    const uint64_t totalBytes = d.totalBytes;
+    const uint64_t totalDone = d.totalDone;
+    const bool finished = runEnded(snap);
+    const bool empty = !d.running && snap.queueCount == 0 && !finished;
 
     std::string title;
     std::string progress;
     SDL_Color fill{18, 18, 18, 255};
     SDL_Color border{245, 245, 245, 255};
-    if (finished && snap.lastDownloadFailed) {
+    if (finished && d.failed) {
         title = "Finished With Failures";
         fill = {64, 14, 14, 255};
         border = {255, 110, 110, 255};
@@ -215,10 +226,10 @@ void drawBurnInScreen(const FrameContext& frame) {
         fill = {64, 14, 14, 255};
         border = {255, 110, 110, 255};
     } else {
-        if (!snap.currentDownloadTitle.empty()) {
-            title = foldUtf8ToAscii(snap.currentDownloadTitle, true);
+        if (!d.title.empty()) {
+            title = foldUtf8ToAscii(d.title, true);
         } else {
-            title = snap.downloadWorkerRunning ? "Downloading" : "Preparing...";
+            title = d.running ? "Downloading" : "Preparing...";
         }
         const int percent = static_cast<int>(fraction(totalDone, totalBytes) * 100.0f);
         progress = totalBytes > 0 ? ("Progress " + std::to_string(percent) + "%") : "Connecting...";

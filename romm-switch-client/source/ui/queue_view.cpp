@@ -42,17 +42,17 @@ bool showsErrorLine(const QueueItem& item) {
 
 std::string queueControls(const ScreenSnapshot& snap) {
     if (snap.queueReorderActive) {
-        return snap.downloadWorkerRunning ? "DPad=move A=drop B=drop Minus=delete X=view downloading Plus=exit"
-                                          : "DPad=move A=drop B=drop Minus=delete X=start downloads Plus=exit";
+        return snap.download.running ? "DPad=move A=drop B=drop Minus=delete X=view downloading Plus=exit"
+                                     : "DPad=move A=drop B=drop Minus=delete X=start downloads Plus=exit";
     }
-    return snap.downloadWorkerRunning ? "A=select DPad=scroll X=view downloading B=back Plus=exit"
-                                      : "A=select DPad=scroll X=start downloads B=back Plus=exit";
+    return snap.download.running ? "A=select DPad=scroll X=view downloading B=back Plus=exit"
+                                 : "A=select DPad=scroll X=start downloads B=back Plus=exit";
 }
 
 // With nothing queued, say why and list the last few failures so they are not lost.
 void drawEmptyQueueMessage(SDL_Renderer* renderer, const ScreenSnapshot& snap) {
     drawText(renderer, 64, 120,
-             snap.downloadCompleted ? "All downloads complete." : "Queue empty. Press A in detail to add.", kWhite);
+             snap.download.completed ? "All downloads complete." : "Queue empty. Press A in detail to add.", kWhite);
     if (snap.recentFailed.empty()) {
         return;
     }

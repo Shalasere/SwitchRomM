@@ -173,10 +173,11 @@ bool validateStreamHeaders(const ParsedHttpResponse& headers, const StreamReques
 // Speed shown in the header, and periodic progress lines in the debug log.
 class TransferProgress {
 public:
-    explicit TransferProgress(Status& status)
-        : status_(status), start_(std::chrono::steady_clock::now()), lastBeat_(start_) {}
+    TransferProgress(TransferSink& sink, uint64_t expected)
+        : sink_(sink), expected_(expected), start_(std::chrono::steady_clock::now()), lastBeat_(start_) {}
 
     void add(uint64_t bytes, uint64_t receivedSoFar) {
+        sink_.addBytes(bytes);
         bytesSinceBeat_ += bytes;
         if (!probeLogged_ && receivedSoFar >= kThroughputProbeBytes) {
             double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
@@ -185,7 +186,7 @@ public:
             }
             const double mbps = (receivedSoFar / kBytesPerMiB) / secs;
             logLine("Throughput estimate ~" + std::to_string(mbps) + " MB/s (first 10MB)");
-            setSpeed(mbps);
+            sink_.setSpeed(mbps);
             probeLogged_ = true;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -194,18 +195,9 @@ public:
         }
         const double beatSecs = std::chrono::duration<double>(now - lastBeat_).count();
         if (beatSecs > 0.0) {
-            setSpeed((bytesSinceBeat_ / kBytesPerMiB) / beatSecs);
+            sink_.setSpeed((bytesSinceBeat_ / kBytesPerMiB) / beatSecs);
         }
-        std::string title;
-        {
-            std::lock_guard<std::mutex> lock(status_.mutex);
-            title = status_.currentDownloadTitle;
-        }
-        logDebug("Heartbeat: " + title + " cur=" + std::to_string(status_.currentDownloadedBytes.load()) + "/" +
-                     std::to_string(status_.currentDownloadSize.load()) +
-                     " total=" + std::to_string(status_.totalDownloadedBytes.load()) + "/" +
-                     std::to_string(status_.totalDownloadBytes.load()),
-                 "DL");
+        logDebug("Heartbeat: received " + std::to_string(receivedSoFar) + "/" + std::to_string(expected_), "DL");
         lastBeat_ = now;
         bytesSinceBeat_ = 0;
     }
@@ -225,12 +217,8 @@ public:
     }
 
 private:
-    void setSpeed(double mbps) {
-        std::lock_guard<std::mutex> lock(status_.mutex);
-        status_.lastSpeedMBps = mbps;
-    }
-
-    Status& status_;
+    TransferSink& sink_;
+    uint64_t expected_;
     std::chrono::steady_clock::time_point start_;
     std::chrono::steady_clock::time_point lastBeat_;
     uint64_t bytesSinceBeat_{0};
@@ -356,7 +344,7 @@ bool preflight(const std::string& url, const std::string& authorization, int tim
     return info.contentLength > 0;
 }
 
-bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg, std::atomic<bool>& stop,
+bool streamDownload(const StreamRequest& req, TransferSink& sink, const Config& cfg, std::atomic<bool>& stop,
                     std::string& err, int& httpStatus) {
     httpStatus = 0;
     const int timeoutSec =
@@ -366,7 +354,7 @@ bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg,
             " start=" + std::to_string(req.startOffset) + " expect=" + std::to_string(expectedBody));
 
     PartWriter writer(req);
-    TransferProgress progress(status);
+    TransferProgress progress(sink, expectedBody);
     uint64_t offset = req.startOffset;
     ParsedHttpResponse headers{};
     bool headersValidated = false;
@@ -404,8 +392,6 @@ bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg,
             if (!writer.write(offset, data, toUse, expectedBody, err)) {
                 return false;
             }
-            status.currentDownloadedBytes.fetch_add(toUse);
-            status.totalDownloadedBytes.fetch_add(toUse);
             progress.add(toUse, offset - req.startOffset);
             return true;
         },

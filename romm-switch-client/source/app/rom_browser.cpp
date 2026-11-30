@@ -2,10 +2,8 @@
 
 #include "romm/api.hpp"
 #include "romm/app/app.hpp"
-#include "romm/app/software_keyboard.hpp"
 #include "romm/logger.hpp"
 #include "romm/network.hpp"
-#include "romm/text.hpp"
 
 #include <SDL2/SDL.h>
 
@@ -18,127 +16,6 @@ namespace romm {
 namespace {
 
 constexpr int kTraceFramesAfterNavigation = 8;
-constexpr size_t kSearchQueryMaxBytes = 256;
-
-// Some RomM versions ignore the platform filter and return every ROM. If any ROM names a
-// different platform, keep only the ones that match (or name none).
-template <typename Field>
-void dropOtherPlatforms(std::vector<Game>& games, const std::string& wanted, Field field, const char* label) {
-    if (wanted.empty()) {
-        return;
-    }
-    const bool anyOther = std::any_of(games.begin(), games.end(), [&](const Game& g) {
-        const std::string& value = g.*field;
-        return !value.empty() && value != wanted;
-    });
-    if (!anyOther) {
-        return;
-    }
-    const size_t before = games.size();
-    games.erase(std::remove_if(games.begin(), games.end(),
-                               [&](const Game& g) {
-                                   const std::string& value = g.*field;
-                                   return !value.empty() && value != wanted;
-                               }),
-                games.end());
-    logLine(std::string("Client-side filtered ROMs by ") + label + ": " + std::to_string(before) + " -> " +
-            std::to_string(games.size()));
-}
-
-RomFetchResult probeRomList(const RomFetchRequest& req) {
-    RomFetchResult out;
-    out.req = req;
-    out.probeOnly = true;
-    out.ok = true; // a failed probe is not an error: the caller falls back to a full fetch
-    std::string digest;
-    std::string err;
-    ErrorInfo errInfo;
-    if (!fetchRomsIdentifiersDigest(req.config, req.pid, digest, err, &errInfo)) {
-        out.probeFailed = true;
-        out.error = err;
-        out.errorInfo = errInfo;
-        return out;
-    }
-    out.identifierDigest = digest;
-    out.probeUnchanged = !digest.empty() && digest == req.cachedIdentifierDigest;
-    return out;
-}
-
-RomFetchResult fetchRomPage(const RomFetchRequest& req) {
-    RomFetchResult out;
-    out.req = req;
-    std::string err;
-    ErrorInfo errInfo;
-    GamesPage page;
-    if (!fetchGamesPageForPlatform(req.config, req.pid, req.offset, req.limit, page, err, &errInfo)) {
-        out.ok = false;
-        out.error = err;
-        out.errorInfo = errInfo;
-        return out;
-    }
-
-    // The server's offset advances by what it sent, before any client-side filtering below.
-    const size_t receivedCount = page.games.size();
-    std::vector<Game> games = std::move(page.games);
-    dropOtherPlatforms(games, req.pid, &Game::platformId, "platform_id");
-    dropOtherPlatforms(games, req.slug, &Game::platformSlug, "platform_slug");
-    if (!req.slug.empty()) {
-        for (auto& g : games) {
-            if (g.platformSlug.empty()) {
-                g.platformSlug = req.slug;
-            }
-        }
-    }
-
-    // Remember the list's digest with the first page so a later visit can probe for changes.
-    if (req.offset == 0) {
-        std::string digest;
-        std::string digestErr;
-        if (fetchRomsIdentifiersDigest(req.config, req.pid, digest, digestErr, nullptr)) {
-            out.identifierDigest = digest;
-        }
-    }
-
-    out.ok = true;
-    out.offset = page.offset;
-    out.limit = page.limit;
-    out.hasMore = page.hasMore;
-    out.nextOffset = page.offset + receivedCount;
-    out.total = page.total;
-    out.totalKnown = page.totalKnown;
-    out.games = std::move(games);
-    return out;
-}
-
-RomFetchResult runRomFetch(const RomFetchRequest& req) {
-    return req.mode == RomFetchRequest::Mode::Probe ? probeRomList(req) : fetchRomPage(req);
-}
-
-RemoteSearchResult runRemoteSearch(const RemoteSearchRequest& req) {
-    RemoteSearchResult out;
-    out.req = req;
-    std::string err;
-    ErrorInfo info;
-    if (!searchGamesRemote(req.config, req.pid, req.query, req.limit, out.games, err, &info)) {
-        out.ok = false;
-        out.error = err;
-        out.errorInfo = info;
-        return out;
-    }
-    out.ok = true;
-    return out;
-}
-
-void setNetBusyLocked(Status& status, const char* what) {
-    status.netBusy.store(true);
-    status.netBusySinceMs.store(SDL_GetTicks());
-    status.netBusyWhat = what;
-}
-
-void clearNetBusyLocked(Status& status) {
-    status.netBusy.store(false);
-    status.netBusyWhat.clear();
-}
 
 void submitRomFetch(App& app, RomFetchRequest req, const char* busyWhat, bool startNewGeneration) {
     req.config = app.session.snapshot();
@@ -148,7 +25,7 @@ void submitRomFetch(App& app, RomFetchRequest req, const char* busyWhat, bool st
             app.status.romFetchGeneration++;
         }
         req.generation = app.status.romFetchGeneration;
-        setNetBusyLocked(app.status, busyWhat);
+        setNetBusyLocked(app.status, busyWhat, SDL_GetTicks());
     }
     if (req.mode == RomFetchRequest::Mode::Probe) {
         logLine("Queued ROM identifiers probe id=" + req.pid);
@@ -157,20 +34,6 @@ void submitRomFetch(App& app, RomFetchRequest req, const char* busyWhat, bool st
                 " limit=" + std::to_string(req.limit));
     }
     app.browser.romFetchJobs.submit(req);
-}
-
-void submitRemoteSearch(App& app, RemoteSearchRequest req) {
-    req.config = app.session.snapshot();
-    {
-        std::lock_guard<std::mutex> lock(app.status.mutex);
-        RemoteSearch& search = app.browser.remoteSearch;
-        search.generation++;
-        req.generation = search.generation;
-        search.inFlight = true;
-        setNetBusyLocked(app.status, "Remote search...");
-    }
-    logLine("Queued remote search query=\"" + req.query + "\"");
-    app.browser.remoteSearchJobs.submit(req);
 }
 
 RomFetchRequest pageRequest(const std::string& pid, const std::string& slug, const std::string& name, size_t offset,
@@ -370,7 +233,7 @@ void applyFirstPageLocked(App& app, RomFetchResult& done, AppliedRomFetch& appli
     browser.nextPageOffset = done.nextOffset;
     browser.nextPageLimit = kRomsNextPageLimit;
     if (done.hasMore) {
-        setNetBusyLocked(status, "Loading remaining ROMs...");
+        setNetBusyLocked(status, "Loading remaining ROMs...", SDL_GetTicks());
         applied.nextRequest =
             pageRequest(done.req.pid, done.req.slug, done.req.name, browser.nextPageOffset, browser.nextPageLimit);
     } else {
@@ -400,7 +263,7 @@ void applyNextPageLocked(App& app, RomFetchResult& done, AppliedRomFetch& applie
         browser.nextPageOffset = done.nextOffset;
         applied.nextRequest =
             pageRequest(done.req.pid, done.req.slug, done.req.name, browser.nextPageOffset, browser.nextPageLimit);
-        setNetBusyLocked(status, "Loading remaining ROMs...");
+        setNetBusyLocked(status, "Loading remaining ROMs...", SDL_GetTicks());
     } else {
         clearNetBusyLocked(status);
     }
@@ -430,9 +293,7 @@ void requestPlatformList(App& app) {
     ++app.browser.platformGeneration;
     {
         std::lock_guard<std::mutex> lock(app.status.mutex);
-        app.status.netBusy = true;
-        app.status.netBusyWhat = "Connecting to RomM...";
-        app.status.netBusySinceMs = SDL_GetTicks();
+        setNetBusyLocked(app.status, "Connecting to RomM...", SDL_GetTicks());
     }
     app.browser.platformJobs.submit({app.session.snapshot(), app.browser.platformGeneration});
 }
@@ -550,42 +411,6 @@ void pollRomFetch(App& app) {
     }
 }
 
-void pollRemoteSearch(App& app) {
-    auto done = app.browser.remoteSearchJobs.pollResult();
-    if (!done) {
-        return;
-    }
-    Status& status = app.status;
-    RomBrowser& browser = app.browser;
-    RemoteSearch& search = browser.remoteSearch;
-    std::lock_guard<std::mutex> lock(status.mutex);
-    if (done->req.generation != search.generation) {
-        if (!browser.romFetchJobs.busy() && !search.inFlight) {
-            clearNetBusyLocked(status);
-        }
-        return;
-    }
-    search.inFlight = false;
-    const bool stillWanted = !done->req.query.empty() && done->req.pid == status.currentPlatformId &&
-                             done->req.query == status.romSearchQuery;
-    if (done->ok && stillWanted) {
-        search.games = std::move(done->games);
-        search.active = true;
-        search.query = done->req.query;
-        search.platformId = done->req.pid;
-        search.revision++;
-        status.romListOptionsRevision++;
-        logLine("Remote search applied results=" + std::to_string(search.games.size()));
-    } else if (!done->ok) {
-        logLine("Remote search failed, using local index: " + done->error);
-        search.clear();
-        status.romListOptionsRevision++;
-    }
-    if (!browser.romFetchJobs.busy()) {
-        clearNetBusyLocked(status);
-    }
-}
-
 void cancelRomFetchLocked(App& app) {
     app.status.romFetchGeneration++;
     clearNetBusyLocked(app.status);
@@ -610,49 +435,6 @@ void forgetLoadedRoms(App& app) {
     app.status.romsAll.clear();
     app.status.romsRevision++;
     app.status.romsAllRevision++;
-}
-
-void editRomSearch(App& app) {
-    Status& status = app.status;
-    std::string currentQuery;
-    std::string platformId;
-    size_t romCount = 0;
-    {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        if (status.currentView != Status::View::ROMS) {
-            return;
-        }
-        currentQuery = status.romSearchQuery;
-        platformId = status.currentPlatformId;
-        romCount = status.romsAll.size();
-    }
-    std::string query = currentQuery;
-    if (!promptForText("ROM Search", "Enter title text (blank clears filter)", query, kSearchQueryMaxBytes)) {
-        return;
-    }
-    query = normalizeSearchText(query);
-    if (query == currentQuery) {
-        return;
-    }
-    // Large platforms search on the server; smaller ones filter the list already loaded.
-    const bool searchServer = !query.empty() && !platformId.empty() && romCount >= kRemoteSearchThreshold;
-    {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        status.romSearchQuery = query;
-        status.romListOptionsRevision++;
-        status.selectedRomIndex = 0;
-        if (!searchServer) {
-            app.browser.remoteSearch.clear();
-        }
-    }
-    if (searchServer) {
-        RemoteSearchRequest req;
-        req.pid = platformId;
-        req.query = query;
-        req.limit = kRemoteSearchLimit;
-        submitRemoteSearch(app, req);
-    }
-    logLine("ROM search updated: " + (query.empty() ? std::string("<cleared>") : query));
 }
 
 } // namespace romm

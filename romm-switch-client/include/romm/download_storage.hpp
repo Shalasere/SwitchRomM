@@ -9,6 +9,7 @@
 #include "romm/manifest.hpp"
 #include "romm/models.hpp"
 #include "romm/planner.hpp"
+#include "romm/queue_item.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -58,5 +59,10 @@ bool finalizeParts(const std::string& tmpDir, const std::string& finalDir);
 
 // A one-file bundle for a queue item that has no file list.
 DownloadBundle singleFileBundle(const Game& g);
+
+// Scan the temp folder's manifests and add an entry to `history` for each interrupted, finished or
+// failed download not already in `queue` or `history`.
+bool loadLocalManifests(const Config& cfg, const std::vector<QueueItem>& queue, std::vector<QueueItem>& history,
+                        std::string& outError);
 
 } // namespace romm

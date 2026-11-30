@@ -1,22 +1,22 @@
 #pragma once
 
-#include "romm/status.hpp"
-#include <mutex>
+#include "romm/queue_item.hpp"
+
+#include <vector>
 
 namespace romm {
 
-// Decide whether a game can be enqueued in the current session.
-// Blocks if the same game id is already in the active queue or appears in downloadHistory as Completed.
-inline bool canEnqueueGame(const Status& status, const Game& game) {
-    const std::string& id = game.id;
-    std::lock_guard<std::mutex> lock(status.mutex);
-    for (const auto& qi : status.downloadQueue) {
-        if (qi.game.id == id) {
+// Whether a game can be added to the queue: not while it is already queued, or after it finished
+// downloading this session. A failed attempt may be queued again.
+inline bool canEnqueueGame(const std::vector<QueueItem>& queue, const std::vector<QueueItem>& history,
+                           const Game& game) {
+    for (const auto& qi : queue) {
+        if (qi.game.id == game.id) {
             return false;
         }
     }
-    for (const auto& qi : status.downloadHistory) {
-        if (qi.game.id == id && qi.state == QueueState::Completed) {
+    for (const auto& qi : history) {
+        if (qi.game.id == game.id && qi.state == QueueState::Completed) {
             return false;
         }
     }

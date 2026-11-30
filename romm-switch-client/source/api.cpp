@@ -1,6 +1,5 @@
 #include "romm/auth.hpp"
 #include "romm/api.hpp"
-#include "romm/status.hpp"
 #include "romm/logger.hpp"
 #include "romm/util.hpp"
 #include "romm/http_common.hpp"
@@ -220,17 +219,6 @@ bool fetchPlatformList(const Config& cfg, std::vector<Platform>& outPlatforms, s
     }
     outPlatforms = std::move(platforms);
     outError.clear();
-    return true;
-}
-
-// Compatibility adapter for callers still using the application Status model.
-bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, ErrorInfo* outInfo) {
-    std::vector<Platform> platforms;
-    if (!fetchPlatformList(cfg, platforms, outError, outInfo)) {
-        return false;
-    }
-    std::lock_guard<std::mutex> lock(status.mutex);
-    status.platforms = std::move(platforms);
     return true;
 }
 

@@ -74,54 +74,29 @@ void copyVisibleRomRows(const Status& status, ScreenSnapshot& snap) {
     }
 }
 
-void copyVisibleQueueRows(const Status& status, ScreenSnapshot& snap) {
-    if (snap.view != Status::View::QUEUE && snap.view != Status::View::DOWNLOADING) {
-        return;
-    }
-    const size_t rows = std::min(status.downloadQueue.size(), kMaxListRows);
-    snap.queueStart = firstVisibleRow(status.downloadQueue.size(), status.selectedQueueIndex, kMaxListRows);
-    snap.queueVisible.assign(status.downloadQueue.begin() + snap.queueStart,
-                             status.downloadQueue.begin() + snap.queueStart + rows);
-    // Summing sizes under the lock is cheap and saves copying the whole queue.
-    for (const auto& item : status.downloadQueue) {
-        const uint64_t bundleBytes = item.bundle.totalSize();
-        snap.queueTotalBytes += bundleBytes > 0 ? bundleBytes : item.game.sizeBytes;
-    }
+// The download fields: progress always, and the queue rows only on the screens that list them.
+void copyDownloads(const DownloadManager& downloads, int selectedQueueIndex, ScreenSnapshot& snap) {
+    const bool listsQueue = snap.view == Status::View::QUEUE || snap.view == Status::View::DOWNLOADING;
+    const size_t rows = listsQueue ? kMaxListRows : 0;
+    const size_t start = listsQueue ? firstVisibleRow(downloads.queueSize(), selectedQueueIndex, kMaxListRows) : 0;
+    QueueSnapshot queue = downloads.snapshot(start, rows, kRecentFailuresShown);
+    snap.download = std::move(queue.progress);
+    snap.queueCount = queue.queueCount;
+    snap.historyCount = queue.historyCount;
+    snap.queueTotalBytes = queue.queueTotalBytes;
+    snap.queueStart = queue.rowsStart;
+    snap.queueVisible = std::move(queue.rows);
+    snap.failedHistoryCount = queue.failedCount;
+    snap.recentFailed = std::move(queue.recentFailed);
 }
 
-void collectRecentFailures(const Status& status, ScreenSnapshot& snap) {
-    for (auto it = status.downloadHistory.rbegin(); it != status.downloadHistory.rend(); ++it) {
-        if (it->state != QueueState::Failed && it->state != QueueState::Cancelled) {
-            continue;
-        }
-        snap.failedHistoryCount++;
-        if (snap.recentFailed.size() < kRecentFailuresShown) {
-            snap.recentFailed.push_back(*it);
-        }
-    }
-    std::reverse(snap.recentFailed.begin(), snap.recentFailed.end());
-}
-
-// Queue and history copied out of Status so the badge index can be rebuilt without the lock.
-struct QueueStateSource {
-    bool stale{false};
-    std::vector<QueueItem> queue;
-    std::vector<QueueItem> history;
-    uint64_t queueRevision{0};
-    uint64_t historyRevision{0};
-};
-
-ScreenSnapshot captureSnapshot(const Status& status, const QueueStateIndex& index, QueueStateSource& source) {
+ScreenSnapshot captureSnapshot(const Status& status) {
     ScreenSnapshot snap;
     std::lock_guard<std::mutex> guard(status.mutex);
     snap.view = status.currentView;
     snap.platforms = status.platforms; // a few dozen entries at most
     snap.romsRevision = status.romsRevision;
     snap.romsCount = status.roms.size();
-    snap.queueCount = status.downloadQueue.size();
-    snap.downloadQueueRevision = status.downloadQueueRevision;
-    snap.downloadHistoryRevision = status.downloadHistoryRevision;
-    snap.historyCount = status.downloadHistory.size();
     snap.selectedPlatformIndex = status.selectedPlatformIndex;
     snap.selectedRomIndex = status.selectedRomIndex;
     snap.selectedQueueIndex = status.selectedQueueIndex;
@@ -129,24 +104,11 @@ ScreenSnapshot captureSnapshot(const Status& status, const QueueStateIndex& inde
     snap.romSearchQuery = status.romSearchQuery;
     snap.romFilter = status.romFilter;
     snap.romSort = status.romSort;
-    snap.downloadCompleted = status.downloadCompleted;
-    snap.downloadWorkerRunning = status.downloadWorkerRunning.load();
-    snap.waitingForNetwork = status.waitingForNetwork.load();
     snap.appletMode = status.appletMode;
-    snap.lastDownloadFailed = status.lastDownloadFailed.load();
-    snap.lastDownloadError = status.lastDownloadError;
-    snap.currentDownloadTitle = status.currentDownloadTitle;
-    snap.currentDownloadIndex = status.currentDownloadIndex.load();
-    snap.currentDownloadFileCount = static_cast<int>(status.currentDownloadFileCount.load());
-    snap.totalDownloadBytes = status.totalDownloadBytes.load();
-    snap.totalDownloadedBytes = status.totalDownloadedBytes.load();
-    snap.currentDownloadSize = status.currentDownloadSize.load();
-    snap.currentDownloadedBytes = status.currentDownloadedBytes.load();
     snap.netBusy = status.netBusy.load();
     snap.netBusySinceMs = status.netBusySinceMs.load();
     snap.lastError = status.lastError;
     snap.lastErrorInfo = status.lastErrorInfo;
-    snap.lastSpeedMBps = status.lastSpeedMBps;
     snap.queueReorderActive = status.queueReorderActive;
     snap.burnInMode = status.burnInMode;
     snap.diagnosticsServerReachableKnown = status.diagnosticsServerReachableKnown;
@@ -168,36 +130,18 @@ ScreenSnapshot captureSnapshot(const Status& status, const QueueStateIndex& inde
     snap.updateError = status.updateError;
 
     copyVisibleRomRows(status, snap);
-    copyVisibleQueueRows(status, snap);
-
-    if (snap.downloadQueueRevision != index.queueRevision || snap.downloadHistoryRevision != index.historyRevision) {
-        source.stale = true;
-        source.queue = status.downloadQueue;
-        source.history = status.downloadHistory;
-        source.queueRevision = snap.downloadQueueRevision;
-        source.historyRevision = snap.downloadHistoryRevision;
-    }
-
-    collectRecentFailures(status, snap);
     return snap;
 }
 
-void rebuildQueueStateIndex(QueueStateSource& source, QueueStateIndex& index) {
-    std::unordered_map<std::string, QueueState> byGameId;
-    byGameId.reserve(source.queue.size() + source.history.size());
-    for (const auto& item : source.history) {
-        if (item.state == QueueState::Failed || item.state == QueueState::Completed ||
-            item.state == QueueState::Resumable || item.state == QueueState::Cancelled ||
-            item.state == QueueState::Finalizing) {
-            byGameId[item.game.id] = item.state;
-        }
+// The list badges need every ROM's state; ask for them only when the downloads changed.
+void refreshQueueStateIndex(const DownloadManager& downloads, QueueStateIndex& index) {
+    const uint64_t revision = downloads.revision();
+    if (index.built && index.revision == revision) {
+        return;
     }
-    for (const auto& item : source.queue) {
-        byGameId[item.game.id] = item.state; // the live queue wins over history
-    }
-    index.byGameId.swap(byGameId);
-    index.queueRevision = source.queueRevision;
-    index.historyRevision = source.historyRevision;
+    index.byGameId = downloads.statesById();
+    index.revision = revision;
+    index.built = true;
 }
 
 void logViewChanges(const ScreenSnapshot& snap, RenderState& state) {
@@ -250,14 +194,15 @@ const std::string& clockAndBattery(RenderState& state) {
 
 // Right side of the header: the startup speed test result (if any) and the clock.
 std::string headerStatusText(const ScreenSnapshot& snap, RenderState& state) {
-    // lastSpeedMBps is -1 while the speed test runs and -2 when it failed.
+    // The speed is -1 while the speed test runs and -2 when it failed.
+    const double speed = snap.download.speedMBps;
     std::string text;
-    if (snap.lastSpeedMBps > 0.05) {
+    if (speed > 0.05) {
         std::ostringstream oss;
-        oss << "SPD:" << std::fixed << std::setprecision(1) << snap.lastSpeedMBps << " MB/s";
+        oss << "SPD:" << std::fixed << std::setprecision(1) << speed << " MB/s";
         text = oss.str() + "  ";
-    } else if (snap.lastSpeedMBps < 0.0) {
-        text = snap.lastSpeedMBps == -2.0 ? "SPD:err  " : "SPD:...  ";
+    } else if (speed < 0.0) {
+        text = speed == -2.0 ? "SPD:err  " : "SPD:...  ";
     }
     return text + clockAndBattery(state);
 }
@@ -397,17 +342,15 @@ const char* viewName(Status::View view) {
     return "UNKNOWN";
 }
 
-void renderFrame(SDL_Renderer* renderer, const Status& status, const Config& config, const AccountSnapshot& account,
-                 RenderState& state) {
+void renderFrame(SDL_Renderer* renderer, const Status& status, const DownloadManager& downloads, const Config& config,
+                 const AccountSnapshot& account, RenderState& state) {
     if (!renderer) {
         return;
     }
 
-    QueueStateSource queueSource;
-    const ScreenSnapshot snap = captureSnapshot(status, state.queueStates, queueSource);
-    if (queueSource.stale) {
-        rebuildQueueStateIndex(queueSource, state.queueStates);
-    }
+    ScreenSnapshot snap = captureSnapshot(status);
+    copyDownloads(downloads, snap.selectedQueueIndex, snap);
+    refreshQueueStateIndex(downloads, state.queueStates);
     logViewChanges(snap, state);
 
     const FrameContext frame{renderer, snap, config, account, state};

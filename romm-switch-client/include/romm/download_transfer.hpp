@@ -4,7 +4,6 @@
 // resumes with Range requests, and a streaming GET that writes into temp part files.
 
 #include "romm/config.hpp"
-#include "romm/status.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -37,10 +36,18 @@ struct StreamRequest {
     std::string tmpDir;
 };
 
-// Download the rest of the file into tmpDir's part files, updating the progress counters in
-// `status`. On failure `err` says why ("Stopped" when `stop` was set) and `httpStatus` holds the
-// server's status code when it answered (0 otherwise).
-bool streamDownload(const StreamRequest& req, Status& status, const Config& cfg, std::atomic<bool>& stop,
+// Where a streaming download reports the bytes it writes and the speed it measures.
+class TransferSink {
+public:
+    virtual ~TransferSink() = default;
+    virtual void addBytes(uint64_t bytes) = 0;
+    virtual void setSpeed(double mbps) = 0;
+};
+
+// Download the rest of the file into tmpDir's part files, reporting each write to `sink`. On
+// failure `err` says why ("Stopped" when `stop` was set) and `httpStatus` holds the server's
+// status code when it answered (0 otherwise).
+bool streamDownload(const StreamRequest& req, TransferSink& sink, const Config& cfg, std::atomic<bool>& stop,
                     std::string& err, int& httpStatus);
 
 // "HTTP status <code>", plus a hint the user can act on for common codes.

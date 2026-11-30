@@ -5,6 +5,7 @@
 
 #include "romm/account_model.hpp"
 #include "romm/config.hpp"
+#include "romm/download_manager.hpp"
 #include "romm/errors.hpp"
 #include "romm/status.hpp"
 #include "romm/ui/render.hpp"
@@ -28,7 +29,7 @@ constexpr SDL_Color kHintColor{200, 220, 255, 255};
 constexpr SDL_Color kErrorColor{255, 80, 80, 255};
 constexpr SDL_Color kFailureColor{255, 160, 160, 255};
 
-// The Status fields one frame needs, copied under the status lock so drawing runs unlocked.
+// The Status and download fields one frame needs, copied under their locks so drawing runs unlocked.
 // Long lists are copied only for the rows on screen.
 struct ScreenSnapshot {
     Status::View view{Status::View::PLATFORMS};
@@ -41,8 +42,6 @@ struct ScreenSnapshot {
     size_t queueStart{0};
     size_t queueCount{0};
     uint64_t queueTotalBytes{0};
-    uint64_t downloadQueueRevision{0};
-    uint64_t downloadHistoryRevision{0};
     uint64_t historyCount{0};
     int selectedPlatformIndex{0};
     int selectedRomIndex{0};
@@ -51,26 +50,14 @@ struct ScreenSnapshot {
     std::string romSearchQuery;
     RomFilter romFilter{RomFilter::All};
     RomSort romSort{RomSort::TitleAsc};
-    bool downloadCompleted{false};
-    bool downloadWorkerRunning{false};
-    bool waitingForNetwork{false};
     bool appletMode{false};
-    bool lastDownloadFailed{false};
-    std::string lastDownloadError;
-    std::string currentDownloadTitle;
-    int currentDownloadIndex{0};
-    int currentDownloadFileCount{0};
-    uint64_t totalDownloadBytes{0};
-    uint64_t totalDownloadedBytes{0};
-    uint64_t currentDownloadSize{0};
-    uint64_t currentDownloadedBytes{0};
+    DownloadProgress download;
     uint64_t failedHistoryCount{0};
     std::vector<QueueItem> recentFailed;
     bool netBusy{false};
     uint32_t netBusySinceMs{0};
     std::string lastError;
     ErrorInfo lastErrorInfo{};
-    double lastSpeedMBps{0.0};
     bool queueReorderActive{false};
     bool burnInMode{false};
     bool diagnosticsServerReachableKnown{false};
@@ -90,12 +77,6 @@ struct ScreenSnapshot {
     std::string updateStagedPath;
     std::string updateStatus;
     std::string updateError;
-
-    // Bytes finished across the whole queue. The worker updates the per-file counter first, so
-    // the larger of the two is the better estimate.
-    uint64_t overallDownloadedBytes() const {
-        return currentDownloadedBytes > totalDownloadedBytes ? currentDownloadedBytes : totalDownloadedBytes;
-    }
 };
 
 // Text for the header bar, footer hints and the ROM list's "Status:" field, filled in by a view.

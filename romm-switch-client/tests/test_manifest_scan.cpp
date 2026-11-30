@@ -1,5 +1,5 @@
 #include "catch.hpp"
-#include "romm/downloader.hpp"
+#include "romm/download_storage.hpp"
 #include "romm/manifest.hpp"
 #include <filesystem>
 #include <fstream>
@@ -28,18 +28,19 @@ TEST_CASE("loadLocalManifests seeds history from temp manifests") {
     m.parts.push_back(romm::ManifestPart{1, 50, "", false});
     writeTempManifest(tmp, m);
 
-    romm::Status st;
+    std::vector<romm::QueueItem> queue;
+    std::vector<romm::QueueItem> history;
     romm::Config cfg;
     cfg.downloadDir = tmp.string();
     std::string err;
-    bool ok = romm::loadLocalManifests(st, cfg, err);
+    bool ok = romm::loadLocalManifests(cfg, queue, history, err);
     REQUIRE(ok);
     REQUIRE(err.empty());
-    REQUIRE(st.downloadHistory.size() == 1);
-    REQUIRE(st.downloadHistory[0].game.id == "123");
-    REQUIRE(st.downloadHistory[0].game.fsName == "test.xci");
+    REQUIRE(history.size() == 1);
+    REQUIRE(history[0].game.id == "123");
+    REQUIRE(history[0].game.fsName == "test.xci");
     // Not all parts completed -> treated as Resumable
-    REQUIRE(st.downloadHistory[0].state == romm::QueueState::Resumable);
+    REQUIRE(history[0].state == romm::QueueState::Resumable);
 
     std::filesystem::remove_all(tmp);
 }
