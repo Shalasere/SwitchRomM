@@ -5,6 +5,7 @@
 
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
+#include "romm/json.hpp"
 #include "romm/models.hpp"
 
 #include <cstddef>
@@ -30,7 +31,11 @@ struct ParsedGamesPayload {
 bool parseGamesPayload(const std::string& body, const std::string& platformId, const std::string& serverUrl,
                        ParsedGamesPayload& out, std::string& err);
 
-// /api/roms/{id}: fill in the ROM's files, cover and primary file. Fails if a game file is
+// The ROM's cover: the small cover, else cover_url, else assets.cover, made absolute. Leaves
+// `coverUrl` alone when there is none.
+void readCoverUrl(json::Value rom, const std::string& serverUrl, std::string& coverUrl);
+
+// /api/roms/{id} (source/rom_detail_json.cpp): fill in the ROM's files, cover and primary file. Fails if a game file is
 // flagged missing on the server or no usable file remains.
 bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g, std::string& outError, ErrorInfo* outInfo);
 

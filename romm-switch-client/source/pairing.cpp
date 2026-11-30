@@ -1,19 +1,26 @@
 #include "romm/pairing.hpp"
 #include "romm/api.hpp"
-#include "romm/json_helpers.hpp"
+#include "romm/json.hpp"
 #include "romm/version.hpp"
 #include <algorithm>
 #include <cctype>
-#include <cmath>
+#include <initializer_list>
+#include <utility>
 
 namespace romm {
-static uint64_t seconds(const mini::Object& obj, const char* key, uint64_t maximum) {
-    auto it = obj.find(key);
-    if (it == obj.end() || it->second.type != mini::Value::Type::Number || !std::isfinite(it->second.number) ||
-        it->second.number < 1 || static_cast<uint64_t>(it->second.number) > maximum) {
-        return 0;
+// A duration in seconds between 1 and `maximum`, else 0.
+static uint64_t seconds(json::Value obj, const char* key, uint64_t maximum) {
+    const int64_t n = obj[key].integer().value_or(0);
+    return n >= 1 && static_cast<uint64_t>(n) <= maximum ? static_cast<uint64_t>(n) : 0;
+}
+
+static std::string jsonBody(std::initializer_list<std::pair<const char*, std::string>> fields) {
+    json::Builder b;
+    json::Node root = b.object();
+    for (const auto& [key, value] : fields) {
+        root.set(key, value);
     }
-    return static_cast<uint64_t>(it->second.number);
+    return b.write(root);
 }
 
 PairingResult requestPairing(const PairingRequest& req, const PairingTransport& transport) {
@@ -31,13 +38,20 @@ PairingResult requestPairing(const PairingRequest& req, const PairingTransport& 
     std::string path;
     if (req.kind == PairingRequest::Kind::Begin) {
         path = "/api/auth/device/init";
-        opts.requestBody =
-            "{\"client_device_identifier\":" + jsonQuote(req.clientIdentifier) +
-            ",\"name\":\"SwitchRomM\",\"client\":\"switchromm\",\"platform\":\"switch\",\"client_version\":" +
-            jsonQuote(appVersion()) + ",\"requested_scopes\":[\"platforms.read\",\"roms.read\"]}";
+        json::Builder b;
+        json::Node scopes = b.array();
+        scopes.push("platforms.read").push("roms.read");
+        json::Node body = b.object();
+        body.set("client_device_identifier", req.clientIdentifier)
+            .set("name", "SwitchRomM")
+            .set("client", "switchromm")
+            .set("platform", "switch")
+            .set("client_version", appVersion())
+            .set("requested_scopes", scopes);
+        opts.requestBody = b.write(body);
     } else if (req.kind == PairingRequest::Kind::Poll) {
         path = "/api/auth/device/token";
-        opts.requestBody = "{\"device_code\":" + jsonQuote(req.code) + "}";
+        opts.requestBody = jsonBody({{"device_code", req.code}});
     } else {
         std::string code;
         for (unsigned char c : req.code) {
@@ -51,7 +65,7 @@ PairingResult requestPairing(const PairingRequest& req, const PairingTransport& 
             return out;
         }
         path = "/api/client-tokens/exchange";
-        opts.requestBody = "{\"code\":" + jsonQuote(code) + "}";
+        opts.requestBody = jsonBody({{"code", code}});
     }
     HttpTransaction tx;
     std::string err;
@@ -61,9 +75,10 @@ PairingResult requestPairing(const PairingRequest& req, const PairingTransport& 
         out.message = "Cannot reach RomM. Check the connection and try again.";
         return out;
     }
-    mini::Object obj;
-    const bool parsed = mini::parse(tx.body, obj);
-    auto detail = parsed ? jsonString(obj, "detail") : std::string();
+    json::Document doc;
+    const bool parsed = doc.parse(tx.body) && doc.root().isObject();
+    const json::Value obj = parsed ? doc.root() : json::Value();
+    auto detail = obj["detail"].stringOr();
     const int code = tx.parsed.statusCode;
     if (req.kind == PairingRequest::Kind::Poll && (code == 400 || code == 429 || code >= 500)) {
         if (detail == "authorization_pending") {
@@ -96,10 +111,10 @@ PairingResult requestPairing(const PairingRequest& req, const PairingTransport& 
         return out;
     }
     if (req.kind == PairingRequest::Kind::Begin) {
-        out.deviceCode = jsonString(obj, "device_code");
-        out.userCode = jsonString(obj, "user_code");
-        auto path = jsonString(obj, "verification_path");
-        auto complete = jsonString(obj, "verification_path_complete");
+        out.deviceCode = obj["device_code"].stringOr();
+        out.userCode = obj["user_code"].stringOr();
+        auto path = obj["verification_path"].stringOr();
+        auto complete = obj["verification_path_complete"].stringOr();
         out.expiresIn = seconds(obj, "expires_in", 3600);
         out.interval = seconds(obj, "interval", 300);
         // Never display a server-supplied off-origin verification URL.
@@ -118,28 +133,23 @@ PairingResult requestPairing(const PairingRequest& req, const PairingTransport& 
         out.kind = PairingResult::Kind::Initialized;
         return out;
     }
-    auto token = jsonString(obj, req.kind == PairingRequest::Kind::Exchange ? "raw_token" : "access_token");
+    auto token = obj[req.kind == PairingRequest::Kind::Exchange ? "raw_token" : "access_token"].stringOr();
     if (token.empty() || token.size() > 8192 || token.find_first_of("\r\n\t ") != std::string::npos) {
         out.message = "RomM returned an invalid token.";
         return out;
     }
-    auto scopes = obj.find("scopes");
     bool platforms = false, roms = false;
-    if (scopes != obj.end() && scopes->second.type == mini::Value::Type::Array) {
-        for (const auto& scope : scopes->second.array) {
-            if (scope.type != mini::Value::Type::String) {
-                continue;
-            }
-            platforms |= scope.str == "platforms.read";
-            roms |= scope.str == "roms.read";
-        }
+    for (json::Value scope : obj["scopes"].items()) {
+        const std::string name = scope.stringOr();
+        platforms |= name == "platforms.read";
+        roms |= name == "roms.read";
     }
     if (!platforms || !roms) {
         out.message = "Approve platforms.read and roms.read permissions in RomM.";
         return out;
     }
     out.kind = PairingResult::Kind::Authorized;
-    out.credential = {server, req.clientIdentifier, token, jsonString(obj, "device_id"), jsonString(obj, "expires_at")};
+    out.credential = {server, req.clientIdentifier, token, obj["device_id"].stringOr(), obj["expires_at"].stringOr()};
     return out;
 }
 } // namespace romm

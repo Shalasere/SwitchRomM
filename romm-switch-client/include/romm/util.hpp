@@ -50,4 +50,18 @@ inline std::string ellipsize(const std::string& s, size_t maxlen) {
     return s.substr(0, maxlen) + "...";
 }
 
+inline std::string stripLeadingSlashes(std::string s) {
+    while (!s.empty() && s.front() == '/') {
+        s.erase(s.begin());
+    }
+    return s;
+}
+
+inline std::string toLowerAscii(std::string s) {
+    for (auto& c : s) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+
 } // namespace romm::util

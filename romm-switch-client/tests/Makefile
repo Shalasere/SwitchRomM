@@ -23,12 +23,13 @@ TEST_CXXFLAGS := -std=c++17 -Wall -Wextra -pthread $(CXXFLAGS)
 APP_SOURCES := api.cpp api_json.cpp account.cpp account_store.cpp pairing.cpp server_url.cpp planner.cpp \
                platform_prefs.cpp config.cpp filesystem.cpp manifest.cpp http_common.cpp http_headers.cpp \
                update.cpp self_update.cpp queue_store.cpp cover_loader.cpp download_storage.cpp \
-               download_transfer.cpp file_download.cpp download_manager.cpp speed_test.cpp text.cpp stb_image_impl.cpp
+               download_transfer.cpp file_download.cpp download_manager.cpp speed_test.cpp text.cpp stb_image_impl.cpp \
+               json.cpp rom_detail_json.cpp
 TEST_SOURCES := $(wildcard test_*.cpp) logger_stub.cpp
 
 TARGET := romm_tests
 OBJDIR := build
-OBJS := $(APP_SOURCES:%.cpp=$(OBJDIR)/app/%.o) $(TEST_SOURCES:%.cpp=$(OBJDIR)/test/%.o)
+OBJS := $(APP_SOURCES:%.cpp=$(OBJDIR)/app/%.o) $(OBJDIR)/app/yyjson.o $(TEST_SOURCES:%.cpp=$(OBJDIR)/test/%.o)
 
 all: $(TARGET)
 
@@ -39,6 +40,11 @@ $(TARGET): $(OBJS)
 $(OBJDIR)/app/%.o: ../source/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(TEST_CPPFLAGS) $(TEST_CXXFLAGS) -MMD -MP -c $< -o $@
+
+# yyjson is C; built once, outside the C++ flags.
+$(OBJDIR)/app/yyjson.o: ../source/yyjson.c ../include/yyjson.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -I../include -c $< -o $@
 
 $(OBJDIR)/test/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -52,29 +58,31 @@ clean:
 
 # Real download path against the fixture server: no UNIT_TEST define.
 HOST_FLAGS := -std=c++17 -Wall -Wextra -pthread -I../include $(CURL_CFLAGS)
-HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/server_url.cpp ../source/planner.cpp \
+HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/rom_detail_json.cpp ../source/json.cpp ../source/server_url.cpp ../source/planner.cpp \
                 ../source/platform_prefs.cpp ../source/filesystem.cpp ../source/manifest.cpp \
                 ../source/http_common.cpp ../source/http_headers.cpp ../source/file_download.cpp \
                 ../source/download_storage.cpp ../source/download_transfer.cpp ../source/download_manager.cpp \
                 ../source/queue_store.cpp \
                 ../source/speed_test.cpp host_download.cpp logger_stub.cpp
-HOST_HEADERS := $(wildcard ../include/romm/*.hpp ../include/romm/*/*.hpp ../include/mini/*.hpp)
-host_download: $(HOST_SOURCES) $(HOST_HEADERS)
-	$(CXX) $(HOST_FLAGS) -o $@ $(HOST_SOURCES) $(CURL_LIBS)
+HOST_HEADERS := $(wildcard ../include/romm/*.hpp ../include/romm/*/*.hpp)
+YYJSON_OBJ := $(OBJDIR)/app/yyjson.o
+host_download: $(HOST_SOURCES) $(HOST_HEADERS) $(YYJSON_OBJ)
+	$(CXX) $(HOST_FLAGS) -o $@ $(HOST_SOURCES) $(YYJSON_OBJ) $(CURL_LIBS)
 
 integration: host_download
 	python3 integration_download.py ./host_download
 
 # Explicit opt-in: this target builds the harness but never contacts a server.
-live_server: $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(HOST_HEADERS)
+live_server: $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp $(HOST_HEADERS) \
+             $(YYJSON_OBJ)
 	$(CXX) $(HOST_FLAGS) -o $@ $(filter-out host_download.cpp,$(HOST_SOURCES)) ../source/config.cpp live_server.cpp \
-		$(CURL_LIBS)
+		$(YYJSON_OBJ) $(CURL_LIBS)
 
 PAIRING_SOURCES := ../source/account.cpp ../source/account_store.cpp ../source/pairing.cpp ../source/server_url.cpp \
-                   ../source/api.cpp ../source/api_json.cpp ../source/http_common.cpp ../source/http_headers.cpp \
-                   host_pairing.cpp logger_stub.cpp
-host_pairing: $(PAIRING_SOURCES) $(HOST_HEADERS)
-	$(CXX) $(HOST_FLAGS) -o $@ $(PAIRING_SOURCES) $(CURL_LIBS)
+                   ../source/api.cpp ../source/api_json.cpp ../source/rom_detail_json.cpp ../source/json.cpp \
+                   ../source/http_common.cpp ../source/http_headers.cpp host_pairing.cpp logger_stub.cpp
+host_pairing: $(PAIRING_SOURCES) $(HOST_HEADERS) $(YYJSON_OBJ)
+	$(CXX) $(HOST_FLAGS) -o $@ $(PAIRING_SOURCES) $(YYJSON_OBJ) $(CURL_LIBS)
 
 integration-pairing: host_pairing
 	python3 integration_pairing.py ./host_pairing

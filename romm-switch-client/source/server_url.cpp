@@ -1,4 +1,5 @@
 #include "romm/server_url.hpp"
+#include <cstdio>
 #include <cctype>
 
 namespace romm {
@@ -73,4 +74,47 @@ bool normalizeServerUrl(const std::string& input, std::string& normalized) {
     normalized = url;
     return true;
 }
+
+namespace {
+
+// Percent-encode characters that are not safe in a URL, keeping its structure ('/', ':', '?',
+// '&', '=') and anything already percent-encoded.
+std::string encodeUrlPath(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s) {
+        if (c == ' ') {
+            out += "%20";
+            continue;
+        }
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':' || c == '?' ||
+            c == '&' || c == '=' || c == '%') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            char buf[4];
+            std::snprintf(buf, sizeof(buf), "%%%02X", c);
+            out.append(buf);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::string absoluteServerUrl(const std::string& url, const std::string& serverUrl) {
+    if (url.empty()) {
+        return url;
+    }
+    if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+        return encodeUrlPath(url);
+    }
+    if (!serverUrl.empty() && url.front() == '/') {
+        if (serverUrl.back() == '/') {
+            return encodeUrlPath(serverUrl.substr(0, serverUrl.size() - 1) + url);
+        }
+        return encodeUrlPath(serverUrl + url);
+    }
+    return encodeUrlPath(url);
+}
+
 } // namespace romm

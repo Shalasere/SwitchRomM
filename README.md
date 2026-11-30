@@ -101,4 +101,4 @@ Bump `APP_VERSION` in `romm-switch-client/Makefile`, commit, then push a matchin
 - [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain or MIT), `include/stb_image_full.h`.
 - [Catch2](https://github.com/catchorg/Catch2) (Boost Software License 1.0), host tests only, `tests/include/catch.hpp`.
 - HD44780 character-set bitmap font from [eleif.net](http://eleif.net/HD44780.html), `romfs/HD44780_font.txt`.
-- `include/mini/json.hpp`, a small JSON parser, came with the project's first commit and names no upstream source.
+- [yyjson](https://github.com/ibireme/yyjson) 0.13.0 by YaoYuan (MIT), `source/yyjson.c` and `include/yyjson.h`, for all JSON.

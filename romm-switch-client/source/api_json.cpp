@@ -1,15 +1,12 @@
 #include "romm/api_json.hpp"
 
-#include "mini/json.hpp"
 #include "romm/logger.hpp"
+#include "romm/server_url.hpp"
 #include "romm/util.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
+#include <initializer_list>
 #include <iomanip>
 #include <sstream>
 
@@ -45,250 +42,51 @@ std::string stableDigest(const std::vector<std::string>& tokens) {
     return hex64(h);
 }
 
-std::string valueToken(const mini::Value& v) {
-    switch (v.type) {
-        case mini::Value::Type::String:
-            return v.str;
-        case mini::Value::Type::Number: {
-            std::ostringstream oss;
-            oss << std::setprecision(17) << v.number;
-            return oss.str();
-        }
-        case mini::Value::Type::Bool:
-            return v.boolean ? "1" : "0";
-        case mini::Value::Type::Null:
-            return "null";
-        case mini::Value::Type::Array:
-            return "array(" + std::to_string(v.array.size()) + ")";
-        case mini::Value::Type::Object:
-            return "object(" + std::to_string(v.object.size()) + ")";
+// One value of an identifiers response, as text for the digest.
+std::string valueToken(json::Value v) {
+    if (v.isString() || v.isNumber()) {
+        return v.text();
     }
-    return {};
+    if (auto b = v.boolean()) {
+        return *b ? "1" : "0";
+    }
+    if (v.isArray()) {
+        return "array(" + std::to_string(v.size()) + ")";
+    }
+    if (v.isObject()) {
+        return "object(" + std::to_string(v.size()) + ")";
+    }
+    return v ? "null" : std::string();
 }
 
-// RomM ids are JSON numbers; print whole numbers without a fraction ("2", not "2.000000"),
-// since they go back into API queries.
-std::string valToString(const mini::Value& v) {
-    if (v.type == mini::Value::Type::String) {
-        return v.str;
-    }
-    if (v.type == mini::Value::Type::Number) {
-        // JSON parsers commonly store integers as doubles; avoid "2.000000" IDs, which can break API queries.
-        const double n = v.number;
-        if (std::isfinite(n)) {
-            const double r = std::round(n);
-            if (std::fabs(n - r) < 1e-9 && std::fabs(r) <= 9e15) {
-                return std::to_string(static_cast<int64_t>(r));
-            }
+// The first of `keys` that gives a non-empty token.
+template <size_t N>
+std::string firstToken(json::Value o, const std::array<const char*, N>& keys) {
+    for (const char* key : keys) {
+        std::string token = valueToken(o[key]);
+        if (!token.empty()) {
+            return token;
         }
-        // Fallback: preserve value with more precision than std::to_string (which rounds to 6 decimals).
-        std::ostringstream oss;
-        oss << std::setprecision(17) << n;
-        return oss.str();
     }
-    return {};
+    return std::string();
 }
 
 std::string previewText(const std::string& s, size_t maxlen = 64) {
-    if (s.size() <= maxlen) {
-        return s;
-    }
-    return s.substr(0, maxlen) + "...";
+    return s.size() <= maxlen ? s : s.substr(0, maxlen) + "...";
 }
 
-std::string stripLeadingSlash(std::string s) {
-    while (!s.empty() && s.front() == '/') {
-        s.erase(s.begin());
+// A list response: a bare array, or an object holding the list under one of `keys`.
+json::Value listIn(json::Value root, std::initializer_list<const char*> keys) {
+    if (root.isArray()) {
+        return root;
     }
-    return s;
-}
-
-std::string toLowerAscii(std::string s) {
-    for (auto& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
-
-// Percent-encode characters that are not safe in a URL, keeping its structure ('/', ':', '?',
-// '&', '=') and anything already percent-encoded.
-std::string encodeUrlPath(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (unsigned char c : s) {
-        if (c == ' ') {
-            out += "%20";
-            continue;
-        }
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':' || c == '?' ||
-            c == '&' || c == '=' || c == '%') {
-            out.push_back(static_cast<char>(c));
-        } else {
-            char buf[4];
-            std::snprintf(buf, sizeof(buf), "%%%02X", c);
-            out.append(buf);
+    for (const char* key : keys) {
+        if (root[key].isArray()) {
+            return root[key];
         }
     }
-    return out;
+    return json::Value();
 }
-
-// RomM returns server-relative paths ("/assets/..."); make them absolute and encoded.
-std::string absolutizeUrl(const std::string& url, const std::string& serverUrl) {
-    if (url.empty()) {
-        return url;
-    }
-    if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
-        return encodeUrlPath(url);
-    }
-    if (!serverUrl.empty() && url.front() == '/') {
-        if (serverUrl.back() == '/') {
-            return encodeUrlPath(serverUrl.substr(0, serverUrl.size() - 1) + url);
-        }
-        return encodeUrlPath(serverUrl + url);
-    }
-    return encodeUrlPath(url);
-}
-
-// The small cover, or failing that cover_url or assets.cover. Leaves `coverUrl` alone if none.
-void readCoverUrl(const mini::Object& o, const std::string& serverUrl, std::string& coverUrl) {
-    if (auto it = o.find("path_cover_small"); it != o.end() && it->second.type == mini::Value::Type::String) {
-        coverUrl = absolutizeUrl(it->second.str, serverUrl);
-    } else if (auto it1 = o.find("cover_url"); it1 != o.end() && it1->second.type == mini::Value::Type::String) {
-        coverUrl = absolutizeUrl(it1->second.str, serverUrl);
-    } else if (auto it2 = o.find("assets"); it2 != o.end() && it2->second.type == mini::Value::Type::Object) {
-        auto cov = it2->second.object.find("cover");
-        if (cov != it2->second.object.end() && cov->second.type == mini::Value::Type::String) {
-            coverUrl = absolutizeUrl(cov->second.str, serverUrl);
-        }
-    }
-}
-
-const std::string* stringField(const mini::Object& o, const char* key) {
-    auto it = o.find(key);
-    return (it != o.end() && it->second.type == mini::Value::Type::String) ? &it->second.str : nullptr;
-}
-
-// --- DetailedRom files[] ---
-
-std::string fileNameOf(const mini::Object& fo) {
-    for (const char* key : {"file_name", "name", "full_path"}) {
-        if (const std::string* value = stringField(fo, key)) {
-            return stripLeadingSlash(*value);
-        }
-    }
-    return std::string();
-}
-
-std::string fileIdOf(const mini::Object& fo) {
-    auto it = fo.find("id");
-    if (it == fo.end()) {
-        return std::string();
-    }
-    if (it->second.type == mini::Value::Type::Number) {
-        return std::to_string(static_cast<uint64_t>(it->second.number));
-    }
-    return it->second.type == mini::Value::Type::String ? it->second.str : std::string();
-}
-
-uint64_t fileSizeOf(const mini::Object& fo) {
-    if (auto sz = fo.find("file_size_bytes"); sz != fo.end() && sz->second.type == mini::Value::Type::Number) {
-        return static_cast<uint64_t>(sz->second.number);
-    }
-    if (auto sz = fo.find("size_bytes"); sz != fo.end() && sz->second.type == mini::Value::Type::Number) {
-        return static_cast<uint64_t>(sz->second.number);
-    }
-    if (auto sz = fo.find("size"); sz != fo.end()) {
-        if (sz->second.type == mini::Value::Type::Number) {
-            return static_cast<uint64_t>(sz->second.number);
-        }
-        if (sz->second.type == mini::Value::Type::String) {
-            return std::strtoull(sz->second.str.c_str(), nullptr, 10);
-        }
-    }
-    return 0;
-}
-
-// RomM 5.4 gives each file's library path (full_path, or file_path + file_name) and the ROM's
-// own full_path. When the ROM is a folder, a file's path inside it is that prefix stripped;
-// a single-file ROM's full_path is the file itself, so the file name is used as-is.
-class RomFolder {
-public:
-    explicit RomFolder(const mini::Object& rom) {
-        if (const std::string* path = stringField(rom, "full_path")) {
-            dir_ = stripLeadingSlash(*path);
-            while (!dir_.empty() && dir_.back() == '/') {
-                dir_.pop_back();
-            }
-        }
-    }
-
-    std::string pathInRom(const std::string& libraryPath, const std::string& name) const {
-        const std::string full = stripLeadingSlash(libraryPath);
-        if (!dir_.empty() && full.size() > dir_.size() + 1 && full.compare(0, dir_.size(), dir_) == 0 &&
-            full[dir_.size()] == '/') {
-            return stripLeadingSlash(full.substr(dir_.size() + 1));
-        }
-        return name;
-    }
-
-private:
-    std::string dir_;
-};
-
-// Where the file goes inside the ROM's download folder.
-std::string relativePathOf(const mini::Object& fo, const std::string& name, const RomFolder& folder) {
-    if (const std::string* path = stringField(fo, "path")) {
-        return stripLeadingSlash(*path); // fixture servers and older RomM releases
-    }
-    if (const std::string* full = stringField(fo, "full_path")) {
-        return folder.pathInRom(*full, name);
-    }
-    if (const std::string* dir = stringField(fo, "file_path"); dir && !name.empty()) {
-        return folder.pathInRom(*dir + "/" + name, name);
-    }
-    return std::string();
-}
-
-bool flaggedMissingOnServer(const mini::Object& fo) {
-    auto m = fo.find("missing_from_fs");
-    return m != fo.end() && m->second.type == mini::Value::Type::Bool && m->second.boolean;
-}
-
-// e.g. "disc1.iso" and 2 more files are missing on the server; rescan the library in RomM
-std::string missingFilesMessage(const std::string& firstName, size_t count) {
-    std::string msg = "\"" + firstName + "\"";
-    if (count > 1) {
-        msg += " and " + std::to_string(count - 1) + " more file" + (count > 2 ? "s" : "");
-    }
-    return msg + (count > 1 ? " are" : " is") + " missing on the server; rescan the library in RomM";
-}
-
-// The single file treated as "the ROM" when no bundle applies: the largest .xci/.nsp if there
-// is one, otherwise the largest file.
-bool isPreferredFile(const std::string& fileName) {
-    const std::string lower = toLowerAscii(fileName);
-    return lower.size() >= 4 && (lower.rfind(".xci") != std::string::npos || lower.rfind(".nsp") != std::string::npos);
-}
-
-struct PrimaryFile {
-    std::string name;
-    std::string id;
-    std::string url;
-    uint64_t size{0};
-
-    void consider(const RomFile& file) {
-        const bool preferred = isPreferredFile(file.name);
-        const bool currentPreferred = !name.empty() && isPreferredFile(name);
-        const bool better = preferred ? (!currentPreferred || file.sizeBytes > size)
-                                      : (name.empty() || (!currentPreferred && file.sizeBytes > size));
-        if (better) {
-            name = file.name;
-            id = file.id;
-            size = file.sizeBytes;
-            url = file.url;
-        }
-    }
-};
 
 } // namespace
 
@@ -299,9 +97,22 @@ void setApiError(std::string& outError, ErrorInfo* outInfo, const std::string& d
     }
 }
 
+void readCoverUrl(json::Value rom, const std::string& serverUrl, std::string& coverUrl) {
+    for (json::Value cover : {rom["path_cover_small"], rom["cover_url"], rom["assets"]["cover"]}) {
+        if (auto url = cover.string()) {
+            coverUrl = absoluteServerUrl(*url, serverUrl);
+            return;
+        }
+    }
+}
+
 bool parseIdentifiersDigestBody(const std::string& body, std::string& outDigest, std::string& err) {
-    mini::Array arr;
-    mini::Object obj;
+    json::Document doc;
+    if (!doc.parse(body) || !(doc.root().isArray() || doc.root().isObject())) {
+        err = "Failed to parse identifiers JSON";
+        return false;
+    }
+    const json::Value root = doc.root();
     std::vector<std::string> tokens;
     auto addToken = [&](const std::string& t) {
         if (!t.empty() && tokens.size() < kMaxDigestItems) {
@@ -309,229 +120,129 @@ bool parseIdentifiersDigestBody(const std::string& body, std::string& outDigest,
         }
     };
 
-    if (mini::parse(body, arr)) {
-        for (const auto& v : arr) {
-            if (v.type == mini::Value::Type::Object) {
-                const auto& o = v.object;
-                std::string id;
-                std::array<const char*, 7> idKeys{"id", "rom_id", "platform_id", "slug", "name", "value", "key"};
-                for (const char* k : idKeys) {
-                    auto it = o.find(k);
-                    if (it != o.end()) {
-                        id = valueToken(it->second);
-                        if (!id.empty()) {
-                            break;
-                        }
-                    }
-                }
-                std::string ver;
-                std::array<const char*, 8> verKeys{"updated_at", "modified_at", "mtime", "timestamp",
-                                                   "version",    "checksum",    "hash",  "etag"};
-                for (const char* k : verKeys) {
-                    auto it = o.find(k);
-                    if (it != o.end()) {
-                        ver = valueToken(it->second);
-                        if (!ver.empty()) {
-                            break;
-                        }
-                    }
-                }
-                if (!id.empty() || !ver.empty()) {
-                    addToken(id + "|" + ver);
-                } else {
-                    std::vector<std::string> kv;
-                    kv.reserve(o.size());
-                    for (const auto& kvp : o) {
-                        kv.push_back(kvp.first + "=" + valueToken(kvp.second));
-                    }
-                    addToken(stableDigest(kv));
-                }
-            } else {
+    if (root.isArray()) {
+        static const std::array<const char*, 7> kIdKeys{"id", "rom_id", "platform_id", "slug", "name", "value", "key"};
+        static const std::array<const char*, 8> kVersionKeys{"updated_at", "modified_at", "mtime", "timestamp",
+                                                             "version",    "checksum",    "hash",  "etag"};
+        for (json::Value v : root.items()) {
+            if (!v.isObject()) {
                 addToken(valueToken(v));
+                continue;
             }
+            const std::string id = firstToken(v, kIdKeys);
+            const std::string ver = firstToken(v, kVersionKeys);
+            if (!id.empty() || !ver.empty()) {
+                addToken(id + "|" + ver);
+                continue;
+            }
+            std::vector<std::string> kv;
+            for (auto [key, value] : v.members()) {
+                kv.push_back(key + "=" + valueToken(value));
+            }
+            addToken(stableDigest(kv));
         }
         outDigest = stableDigest(tokens);
         return true;
     }
 
-    if (!mini::parse(body, obj)) {
-        err = "Failed to parse identifiers JSON";
-        return false;
-    }
-
-    auto collectArray = [&](const char* key) -> bool {
-        auto it = obj.find(key);
-        if (it == obj.end() || it->second.type != mini::Value::Type::Array) {
-            return false;
-        }
-        for (const auto& v : it->second.array) {
+    const json::Value list = listIn(root, {"items", "identifiers", "results", "ids"});
+    if (list) {
+        for (json::Value v : list.items()) {
             addToken(valueToken(v));
         }
-        return true;
-    };
-
-    if (collectArray("items") || collectArray("identifiers") || collectArray("results") || collectArray("ids")) {
-        outDigest = stableDigest(tokens);
-        return true;
-    }
-
-    for (const auto& kv : obj) {
-        addToken(kv.first + "=" + valueToken(kv.second));
+    } else {
+        for (auto [key, value] : root.members()) {
+            addToken(key + "=" + valueToken(value));
+        }
     }
     outDigest = stableDigest(tokens);
     return true;
 }
 
 bool parsePlatforms(const std::string& body, std::vector<Platform>& platforms, std::string& err) {
-    mini::Array arr;
-    mini::Object obj;
-    if (!mini::parse(body, arr)) {
-        if (mini::parse(body, obj)) {
-            auto it = obj.find("items");
-            if (it != obj.end() && it->second.type == mini::Value::Type::Array) {
-                arr = it->second.array;
-            } else {
-                err = "Platforms JSON missing items array";
-                return false;
-            }
-        } else {
-            err = "Failed to parse platforms JSON";
-            return false;
-        }
+    json::Document doc;
+    if (!doc.parse(body) || !(doc.root().isArray() || doc.root().isObject())) {
+        err = "Failed to parse platforms JSON";
+        return false;
+    }
+    const json::Value list = listIn(doc.root(), {"items"});
+    if (!list) {
+        err = "Platforms JSON missing items array";
+        return false;
     }
 
     platforms.clear();
-    for (auto& v : arr) {
-        if (v.type != mini::Value::Type::Object) {
+    for (json::Value o : list.items()) {
+        if (!o.isObject()) {
             continue;
         }
-        auto& o = v.object;
         Platform p;
-        if (auto it = o.find("id"); it != o.end()) {
-            p.id = valToString(it->second);
+        p.id = o["id"].text();
+        p.name = o["display_name"].string().value_or(o["name"].stringOr());
+        p.slug = o["slug"].stringOr();
+        if (auto count = o["rom_count"].integer()) {
+            p.romCount = static_cast<int>(*count);
         }
-        if (auto it = o.find("display_name"); it != o.end() && it->second.type == mini::Value::Type::String) {
-            p.name = it->second.str;
-        } else if (auto itn = o.find("name"); itn != o.end() && itn->second.type == mini::Value::Type::String) {
-            p.name = itn->second.str;
-        }
-        if (auto it = o.find("slug"); it != o.end() && it->second.type == mini::Value::Type::String) {
-            p.slug = it->second.str;
-        }
-        if (auto it = o.find("rom_count"); it != o.end() && it->second.type == mini::Value::Type::Number) {
-            p.romCount = static_cast<int>(it->second.number);
-        }
-
         if (!p.id.empty()) {
             platforms.push_back(p);
         }
     }
-
     return true;
 }
 
 bool parseGamesPayload(const std::string& body, const std::string& platformId, const std::string& serverUrl,
                        ParsedGamesPayload& out, std::string& err) {
     out = ParsedGamesPayload{};
-    mini::Array arr;
-    mini::Object obj;
-    if (!mini::parse(body, arr)) {
-        if (mini::parse(body, obj)) {
-            auto setTotalIfNumber = [&](const char* key) {
-                auto it = obj.find(key);
-                if (it != obj.end() && it->second.type == mini::Value::Type::Number) {
-                    if (it->second.number >= 0) {
-                        out.total = static_cast<size_t>(it->second.number);
-                        out.totalKnown = true;
-                    }
-                }
-            };
-            setTotalIfNumber("total");
-            setTotalIfNumber("count");
-            setTotalIfNumber("num_results");
-            setTotalIfNumber("total_count");
-            auto adoptArray = [&](const char* key) -> bool {
-                auto it = obj.find(key);
-                if (it != obj.end() && it->second.type == mini::Value::Type::Array) {
-                    arr = it->second.array;
-                    return true;
-                }
-                return false;
-            };
-            if (!adoptArray("items") && !adoptArray("results") && !adoptArray("roms")) {
-                err = "Games JSON missing items array";
-                return false;
-            }
-        } else {
-            err = "Failed to parse games JSON";
-            return false;
+    json::Document doc;
+    if (!doc.parse(body) || !(doc.root().isArray() || doc.root().isObject())) {
+        err = "Failed to parse games JSON";
+        return false;
+    }
+    const json::Value root = doc.root();
+    // The last of these that the server sends wins, as before.
+    for (const char* key : {"total", "count", "num_results", "total_count"}) {
+        if (auto total = root[key].integer(); total && *total >= 0) {
+            out.total = static_cast<size_t>(*total);
+            out.totalKnown = true;
         }
     }
+    const json::Value list = listIn(root, {"items", "results", "roms"});
+    if (!list) {
+        err = "Games JSON missing items array";
+        return false;
+    }
 
-    out.games.clear();
-    for (auto& v : arr) {
-        if (v.type != mini::Value::Type::Object) {
+    for (json::Value o : list.items()) {
+        if (!o.isObject()) {
             continue;
         }
-        auto& o = v.object;
         Game g;
-
-        if (auto it = o.find("id"); it != o.end()) {
-            g.id = valToString(it->second);
-        }
-
-        if (auto it = o.find("name"); it != o.end() && it->second.type == mini::Value::Type::String) {
-            g.title = it->second.str;
-        }
+        g.id = o["id"].text();
+        g.title = o["name"].stringOr();
         if (g.title.empty()) {
-            auto it = o.find("title");
-            if (it != o.end() && it->second.type == mini::Value::Type::String) {
-                g.title = it->second.str;
-            }
+            g.title = o["title"].stringOr();
         }
-
-        if (auto it = o.find("fs_size_bytes"); it != o.end() && it->second.type == mini::Value::Type::Number) {
-            g.sizeBytes = static_cast<uint64_t>(it->second.number);
-        }
+        g.sizeBytes = o["fs_size_bytes"].unsignedOr0();
         if (g.sizeBytes == 0) {
-            auto it = o.find("fs_size");
-            if (it != o.end() && it->second.type == mini::Value::Type::Number) {
-                g.sizeBytes = static_cast<uint64_t>(it->second.number);
-            }
+            g.sizeBytes = o["fs_size"].unsignedOr0();
         }
-
-        if (auto it = o.find("fs_name"); it != o.end() && it->second.type == mini::Value::Type::String) {
-            g.fsName = stripLeadingSlash(it->second.str);
+        if (auto fsName = o["fs_name"].string()) {
+            g.fsName = util::stripLeadingSlashes(*fsName);
         }
-
-        if (auto it = o.find("platform_id"); it != o.end()) {
-            g.platformId = valToString(it->second);
+        g.platformId = o["platform_id"].text();
+        g.platformSlug = o["platform_slug"].stringOr();
+        const json::Value platform = o["platform"];
+        if (g.platformId.empty()) {
+            g.platformId = platform["id"].text();
         }
-        if (auto it = o.find("platform_slug"); it != o.end() && it->second.type == mini::Value::Type::String) {
-            g.platformSlug = it->second.str;
+        if (g.platformSlug.empty()) {
+            g.platformSlug = platform["slug"].stringOr();
         }
-        if (auto it = o.find("platform"); it != o.end() && it->second.type == mini::Value::Type::Object) {
-            const auto& po = it->second.object;
-            if (g.platformId.empty()) {
-                if (auto pid = po.find("id"); pid != po.end()) {
-                    g.platformId = valToString(pid->second);
-                }
-            }
-            if (g.platformSlug.empty()) {
-                if (auto pslug = po.find("slug");
-                    pslug != po.end() && pslug->second.type == mini::Value::Type::String) {
-                    g.platformSlug = pslug->second.str;
-                }
-            }
-        }
-
         readCoverUrl(o, serverUrl, g.coverUrl);
-
         // If the list API doesn't include per-ROM platform metadata, fall back to the selected platform.
         if (g.platformId.empty()) {
             g.platformId = platformId;
         }
-
         if (!g.id.empty()) {
             out.games.push_back(g);
         }
@@ -557,90 +268,6 @@ bool parseGamesPayload(const std::string& body, const std::string& platformId, c
     return true;
 }
 
-bool parseDetailedRom(const Config& cfg, const std::string& body, Game& g, std::string& outError, ErrorInfo* outInfo) {
-    mini::Object obj;
-    if (!mini::parse(body, obj)) {
-        setApiError(outError, outInfo, "Failed to parse DetailedRom JSON", ErrorCategory::Parse);
-        return false;
-    }
-    readCoverUrl(obj, cfg.serverUrl, g.coverUrl);
-
-    auto itf = obj.find("files");
-    if (itf == obj.end() || itf->second.type != mini::Value::Type::Array) {
-        setApiError(outError, outInfo, "DetailedRom has no files array", ErrorCategory::Data);
-        return false;
-    }
-
-    const RomFolder folder(obj);
-    g.files.clear();
-    PrimaryFile primary;
-    size_t missingGameFiles = 0;
-    std::string firstMissingName;
-    for (const auto& f : itf->second.array) {
-        if (f.type != mini::Value::Type::Object) {
-            continue;
-        }
-        const auto& fo = f.object;
-        RomFile file;
-        file.name = fileNameOf(fo);
-        file.id = fileIdOf(fo);
-        file.sizeBytes = fileSizeOf(fo);
-        file.path = relativePathOf(fo, file.name, folder);
-        if (const std::string* category = stringField(fo, "category")) {
-            file.category = *category;
-        }
-
-        // RomM keeps a file's record after it disappears from its library and flags it; requesting it
-        // would only earn a 404, so leave it out and report it if it is part of the game itself.
-        if (flaggedMissingOnServer(fo)) {
-            logInfo("Skipping file missing on the server: " + (file.path.empty() ? file.name : file.path), "API");
-            const std::string category = toLowerAscii(file.category);
-            if ((category.empty() || category == "game") && missingGameFiles++ == 0) {
-                firstMissingName = file.name.empty() ? file.path : file.name;
-            }
-            continue;
-        }
-
-        const std::string* downloadUrl = stringField(fo, "download_url");
-        file.url = absolutizeUrl(downloadUrl ? *downloadUrl : std::string(), cfg.serverUrl);
-        if (file.url.empty() && !file.id.empty() && !file.name.empty()) {
-            file.url =
-                absolutizeUrl("/api/roms/" + util::urlEncode(file.id) + "/files/content/" + util::urlEncode(file.name),
-                              cfg.serverUrl);
-        }
-        if (file.name.empty() || file.id.empty() || file.sizeBytes == 0 || file.url.empty()) {
-            logInfo("Skipping file with missing fields (name/id/size/url) in files[]", "API");
-            continue;
-        }
-        g.files.push_back(file);
-        primary.consider(file);
-        logDebug("files[] entry: name=" + file.name + " id=" + file.id + " size=" + std::to_string(file.sizeBytes),
-                 "API");
-    }
-
-    if (missingGameFiles > 0) {
-        // Downloading the rest would leave an incomplete game that looks finished on disk.
-        setApiError(outError, outInfo, missingFilesMessage(firstMissingName, missingGameFiles), ErrorCategory::Data);
-        return false;
-    }
-    if (g.files.empty()) {
-        setApiError(outError, outInfo, "No valid files for ROM.", ErrorCategory::Data);
-        return false;
-    }
-    if (!primary.id.empty()) {
-        g.fsName = primary.name;
-        g.fileId = primary.id;
-        g.sizeBytes = primary.size;
-        g.downloadUrl = primary.url;
-        logInfo("Primary file via files[] id=" + primary.id + " name=" + primary.name +
-                    " size=" + std::to_string(primary.size) + " for " + g.title,
-                "API");
-    } else {
-        logInfo("No preferred (.xci/.nsp) file found; bundle selection will use full files list.", "API");
-    }
-    return true;
-}
-
 #ifdef UNIT_TEST
 bool parseGamesTest(const std::string& body, const std::string& platformId, const std::string& serverUrl,
                     std::vector<Game>& outGames, std::string& err) {
@@ -656,12 +283,6 @@ bool parsePlatformsTest(const std::string& body, std::vector<Platform>& outPlatf
 
 bool parseIdentifiersDigestTest(const std::string& body, std::string& outDigest, std::string& err) {
     return parseIdentifiersDigestBody(body, outDigest, err);
-}
-#endif
-
-#ifdef UNIT_TEST
-bool parseDetailedRomTest(const Config& cfg, const std::string& body, Game& g, std::string& err) {
-    return parseDetailedRom(cfg, body, g, err, nullptr);
 }
 #endif
 

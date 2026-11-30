@@ -1,31 +1,17 @@
 #include "romm/queue_store.hpp"
 
 #include "romm/filesystem.hpp"
-#include "mini/json.hpp"
+#include "romm/json.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <sstream>
 
 namespace romm {
 
 namespace {
-
-std::string escapeJson(const std::string& in) {
-    std::string out;
-    out.reserve(in.size());
-    for (char c : in) {
-        if (c == '\\' || c == '"') {
-            out.push_back('\\');
-        }
-        out.push_back(c);
-    }
-    return out;
-}
 
 bool shouldPersistState(QueueState s) {
     return s == QueueState::Pending || s == QueueState::Downloading || s == QueueState::Finalizing ||
@@ -33,160 +19,82 @@ bool shouldPersistState(QueueState s) {
 }
 
 std::string queueToJson(const std::vector<QueueItem>& items) {
-    std::ostringstream oss;
-    oss << "{\"version\":1,\"items\":[";
-    for (size_t i = 0; i < items.size(); ++i) {
-        const auto& q = items[i];
-        if (i > 0) {
-            oss << ",";
+    json::Builder b;
+    json::Node root = b.object();
+    root.set("version", 1);
+    json::Node list = b.array();
+    for (const auto& q : items) {
+        json::Node game = b.object();
+        game.set("id", q.game.id)
+            .set("title", q.game.title)
+            .set("platform_id", q.game.platformId)
+            .set("platform_slug", q.game.platformSlug)
+            .set("fs_name", q.game.fsName)
+            .set("file_id", q.game.fileId)
+            .set("cover_url", q.game.coverUrl)
+            .set("download_url", q.game.downloadUrl)
+            .set("size_bytes", q.game.sizeBytes);
+        json::Node files = b.array();
+        for (const auto& f : q.bundle.files) {
+            json::Node file = b.object();
+            file.set("file_id", f.fileId)
+                .set("name", f.name)
+                .set("url", f.url)
+                .set("size_bytes", f.sizeBytes)
+                .set("relative_path", f.relativePath)
+                .set("category", f.category);
+            files.push(file);
         }
-        oss << "{";
-        oss << "\"game\":{";
-        oss << "\"id\":\"" << escapeJson(q.game.id) << "\",";
-        oss << "\"title\":\"" << escapeJson(q.game.title) << "\",";
-        oss << "\"platform_id\":\"" << escapeJson(q.game.platformId) << "\",";
-        oss << "\"platform_slug\":\"" << escapeJson(q.game.platformSlug) << "\",";
-        oss << "\"fs_name\":\"" << escapeJson(q.game.fsName) << "\",";
-        oss << "\"file_id\":\"" << escapeJson(q.game.fileId) << "\",";
-        oss << "\"cover_url\":\"" << escapeJson(q.game.coverUrl) << "\",";
-        oss << "\"download_url\":\"" << escapeJson(q.game.downloadUrl) << "\",";
-        oss << "\"size_bytes\":" << static_cast<unsigned long long>(q.game.sizeBytes);
-        oss << "},";
-
-        oss << "\"bundle\":{";
-        oss << "\"rom_id\":\"" << escapeJson(q.bundle.romId) << "\",";
-        oss << "\"title\":\"" << escapeJson(q.bundle.title) << "\",";
-        oss << "\"platform_slug\":\"" << escapeJson(q.bundle.platformSlug) << "\",";
-        oss << "\"mode\":\"" << escapeJson(q.bundle.mode) << "\",";
-        oss << "\"files\":[";
-        for (size_t j = 0; j < q.bundle.files.size(); ++j) {
-            const auto& f = q.bundle.files[j];
-            if (j > 0) {
-                oss << ",";
-            }
-            oss << "{";
-            oss << "\"file_id\":\"" << escapeJson(f.fileId) << "\",";
-            oss << "\"name\":\"" << escapeJson(f.name) << "\",";
-            oss << "\"url\":\"" << escapeJson(f.url) << "\",";
-            oss << "\"size_bytes\":" << static_cast<unsigned long long>(f.sizeBytes) << ",";
-            oss << "\"relative_path\":\"" << escapeJson(f.relativePath) << "\",";
-            oss << "\"category\":\"" << escapeJson(f.category) << "\"";
-            oss << "}";
-        }
-        oss << "]";
-        oss << "}";
-        oss << "}";
+        json::Node bundle = b.object();
+        bundle.set("rom_id", q.bundle.romId)
+            .set("title", q.bundle.title)
+            .set("platform_slug", q.bundle.platformSlug)
+            .set("mode", q.bundle.mode)
+            .set("files", files);
+        json::Node item = b.object();
+        item.set("game", game).set("bundle", bundle);
+        list.push(item);
     }
-    oss << "]}";
-    return oss.str();
+    root.set("items", list);
+    return b.write(root);
 }
 
-std::string valToString(const mini::Value& v) {
-    if (v.type == mini::Value::Type::String) {
-        return v.str;
-    }
-    if (v.type == mini::Value::Type::Number) {
-        const double n = v.number;
-        if (!std::isfinite(n)) {
-            return {};
+void parseFileSpec(json::Value o, DownloadFileSpec& f) {
+    f.fileId = o["file_id"].text();
+    f.name = o["name"].text();
+    f.url = o["url"].text();
+    f.sizeBytes = o["size_bytes"].unsignedOr0();
+    f.relativePath = o["relative_path"].text();
+    f.category = o["category"].text();
+}
+
+void parseBundle(json::Value o, DownloadBundle& b) {
+    b.romId = o["rom_id"].text();
+    b.title = o["title"].text();
+    b.platformSlug = o["platform_slug"].text();
+    b.mode = o["mode"].text();
+    for (json::Value v : o["files"].items()) {
+        if (!v.isObject()) {
+            continue;
         }
-        const double r = std::round(n);
-        if (std::fabs(n - r) < 1e-9 && std::fabs(r) <= 9e15) {
-            return std::to_string(static_cast<int64_t>(r));
-        }
-        std::ostringstream oss;
-        oss << n;
-        return oss.str();
-    }
-    return {};
-}
-
-uint64_t valToU64(const mini::Value& v) {
-    if (v.type != mini::Value::Type::Number) {
-        return 0;
-    }
-    if (!std::isfinite(v.number) || v.number < 0) {
-        return 0;
-    }
-    return static_cast<uint64_t>(v.number);
-}
-
-void parseFileSpec(const mini::Object& o, DownloadFileSpec& f) {
-    if (auto it = o.find("file_id"); it != o.end()) {
-        f.fileId = valToString(it->second);
-    }
-    if (auto it = o.find("name"); it != o.end()) {
-        f.name = valToString(it->second);
-    }
-    if (auto it = o.find("url"); it != o.end()) {
-        f.url = valToString(it->second);
-    }
-    if (auto it = o.find("size_bytes"); it != o.end()) {
-        f.sizeBytes = valToU64(it->second);
-    }
-    if (auto it = o.find("relative_path"); it != o.end()) {
-        f.relativePath = valToString(it->second);
-    }
-    if (auto it = o.find("category"); it != o.end()) {
-        f.category = valToString(it->second);
-    }
-}
-
-void parseBundle(const mini::Object& o, DownloadBundle& b) {
-    if (auto it = o.find("rom_id"); it != o.end()) {
-        b.romId = valToString(it->second);
-    }
-    if (auto it = o.find("title"); it != o.end()) {
-        b.title = valToString(it->second);
-    }
-    if (auto it = o.find("platform_slug"); it != o.end()) {
-        b.platformSlug = valToString(it->second);
-    }
-    if (auto it = o.find("mode"); it != o.end()) {
-        b.mode = valToString(it->second);
-    }
-    if (auto it = o.find("files"); it != o.end() && it->second.type == mini::Value::Type::Array) {
-        for (const auto& v : it->second.array) {
-            if (v.type != mini::Value::Type::Object) {
-                continue;
-            }
-            DownloadFileSpec f{};
-            parseFileSpec(v.object, f);
-            if (!f.url.empty() && !f.name.empty() && f.sizeBytes > 0) {
-                b.files.push_back(std::move(f));
-            }
+        DownloadFileSpec f{};
+        parseFileSpec(v, f);
+        if (!f.url.empty() && !f.name.empty() && f.sizeBytes > 0) {
+            b.files.push_back(std::move(f));
         }
     }
 }
 
-void parseGame(const mini::Object& o, Game& g) {
-    if (auto it = o.find("id"); it != o.end()) {
-        g.id = valToString(it->second);
-    }
-    if (auto it = o.find("title"); it != o.end()) {
-        g.title = valToString(it->second);
-    }
-    if (auto it = o.find("platform_id"); it != o.end()) {
-        g.platformId = valToString(it->second);
-    }
-    if (auto it = o.find("platform_slug"); it != o.end()) {
-        g.platformSlug = valToString(it->second);
-    }
-    if (auto it = o.find("fs_name"); it != o.end()) {
-        g.fsName = valToString(it->second);
-    }
-    if (auto it = o.find("file_id"); it != o.end()) {
-        g.fileId = valToString(it->second);
-    }
-    if (auto it = o.find("cover_url"); it != o.end()) {
-        g.coverUrl = valToString(it->second);
-    }
-    if (auto it = o.find("download_url"); it != o.end()) {
-        g.downloadUrl = valToString(it->second);
-    }
-    if (auto it = o.find("size_bytes"); it != o.end()) {
-        g.sizeBytes = valToU64(it->second);
-    }
+void parseGame(json::Value o, Game& g) {
+    g.id = o["id"].text();
+    g.title = o["title"].text();
+    g.platformId = o["platform_id"].text();
+    g.platformSlug = o["platform_slug"].text();
+    g.fsName = o["fs_name"].text();
+    g.fileId = o["file_id"].text();
+    g.coverUrl = o["cover_url"].text();
+    g.downloadUrl = o["download_url"].text();
+    g.sizeBytes = o["size_bytes"].unsignedOr0();
 }
 
 // The same ROM: compared by RomM ROM id, or by file id when an entry has no ROM id. Never by
@@ -285,36 +193,34 @@ bool loadQueueState(const Config& cfg, std::vector<QueueItem>& queue, const std:
     if (!in) {
         return true; // no snapshot yet
     }
-    std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (json.empty()) {
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (text.empty()) {
         return true;
     }
 
-    mini::Object root;
-    if (!mini::parse(json, root)) {
+    json::Document doc;
+    if (!doc.parse(text) || !doc.root().isObject()) {
         outError = "Invalid queue state JSON.";
         return false;
     }
-    auto itemsIt = root.find("items");
-    if (itemsIt == root.end() || itemsIt->second.type != mini::Value::Type::Array) {
+    const json::Value items = doc.root()["items"];
+    if (!items.isArray()) {
         outError = "Queue state missing items array.";
         return false;
     }
 
     std::vector<QueueItem> recovered;
-    for (const auto& v : itemsIt->second.array) {
-        if (v.type != mini::Value::Type::Object) {
+    for (json::Value v : items.items()) {
+        if (!v.isObject()) {
             continue;
         }
         QueueItem qi{};
         qi.state = QueueState::Pending;
-        auto gameIt = v.object.find("game");
-        if (gameIt != v.object.end() && gameIt->second.type == mini::Value::Type::Object) {
-            parseGame(gameIt->second.object, qi.game);
+        if (v["game"].isObject()) {
+            parseGame(v["game"], qi.game);
         }
-        auto bundleIt = v.object.find("bundle");
-        if (bundleIt != v.object.end() && bundleIt->second.type == mini::Value::Type::Object) {
-            parseBundle(bundleIt->second.object, qi.bundle);
+        if (v["bundle"].isObject()) {
+            parseBundle(v["bundle"], qi.bundle);
         }
 
         if (qi.bundle.romId.empty()) {
