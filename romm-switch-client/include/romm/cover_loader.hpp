@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 #include "romm/config.hpp"
-#include "romm/job_manager.hpp"
+#include "romm/latest_job_worker.hpp"
 
 namespace romm {
 

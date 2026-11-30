@@ -122,7 +122,7 @@ bool ensureFreeSpace(const std::string& path, uint64_t neededBytes, uint64_t* ou
 void removeDirRecursive(const std::string& path) {
     for (const auto& part : std::filesystem::path(path)) {
         if (part == "..") {
-            logLine("Refusing to delete a path that leaves the download directory: " + path);
+            logError("Refusing to delete a path that leaves the download directory: " + path);
             return;
         }
     }
@@ -132,7 +132,7 @@ void removeDirRecursive(const std::string& path) {
     }
     std::filesystem::remove_all(path, ec);
     if (ec) {
-        logLine("Warning: failed to remove dir " + path + " err=" + ec.message());
+        logWarn("failed to remove dir " + path + " err=" + ec.message());
     } else {
         logLine("Removed dir " + path);
     }
@@ -278,24 +278,24 @@ bool finalizeParts(const std::string& tmpDir, const std::string& finalDir) {
         std::error_code rmEc;
         std::filesystem::remove(finalDir, rmEc);
         if (rmEc) {
-            logLine("Warning: could not remove existing " + finalDir + " err=" + rmEc.message());
+            logWarn("could not remove existing " + finalDir + " err=" + rmEc.message());
         }
         std::error_code renEc;
         std::filesystem::rename(src, finalDir, renEc);
         if (renEc) {
-            logLine("Failed to move single part " + src + " -> " + finalDir + " err=" + renEc.message() +
-                    " errno=" + std::to_string(errno) + " strerror=" + std::string(strerror(errno)));
+            logError("Failed to move single part " + src + " -> " + finalDir + " err=" + renEc.message() +
+                     " errno=" + std::to_string(errno) + " strerror=" + std::string(strerror(errno)));
             // fallback: copy then remove source
             std::error_code cpEc;
             std::filesystem::copy_file(src, finalDir, std::filesystem::copy_options::overwrite_existing, cpEc);
             if (cpEc) {
-                logLine("Copy fallback failed " + src + " -> " + finalDir + " err=" + cpEc.message());
+                logError("Copy fallback failed " + src + " -> " + finalDir + " err=" + cpEc.message());
                 return false;
             }
             std::error_code delEc;
             std::filesystem::remove(src, delEc);
             if (delEc) {
-                logLine("Warning: failed to remove source after copy " + src + " err=" + delEc.message());
+                logWarn("failed to remove source after copy " + src + " err=" + delEc.message());
             }
         }
         // remove now-empty temp dir
@@ -309,21 +309,21 @@ bool finalizeParts(const std::string& tmpDir, const std::string& finalDir) {
         std::string src = tmpDir + "/" + f;
         std::string dst = tmpDir + "/" + f.substr(0, f.size() - 5); // strip .part
         if (rename(src.c_str(), dst.c_str()) != 0) {
-            logLine("Failed to rename part " + src + " -> " + dst + " errno=" + std::to_string(errno));
+            logError("Failed to rename part " + src + " -> " + dst + " errno=" + std::to_string(errno));
             return false;
         }
     }
     // If a previous finalDir exists (stale/failed), clear it before moving new data in.
     removeDirRecursive(finalDir);
     if (rename(tmpDir.c_str(), finalDir.c_str()) != 0) {
-        logLine("Failed to move " + tmpDir + " -> " + finalDir);
+        logError("Failed to move " + tmpDir + " -> " + finalDir);
         return false;
     }
     // Best-effort: set concatenation (archive) attribute so DBI treats this as a packaged title folder.
 #ifdef __SWITCH__
     Result rc = fsdevSetConcatenationFileAttribute(finalDir.c_str());
     if (R_FAILED(rc)) {
-        logLine("Warning: failed to set concatenation/archive bit on " + finalDir + " rc=" + std::to_string(rc));
+        logWarn("failed to set concatenation/archive bit on " + finalDir + " rc=" + std::to_string(rc));
     }
 #endif
     logLine("Finalize complete for " + finalDir);
@@ -462,7 +462,7 @@ bool loadLocalManifests(const Config& cfg, const std::vector<QueueItem>& queue, 
         manifests.push_back({m, parent, platSlug});
     }
     if (scanEc) {
-        logLine("Temp scan stopped early (" + scanEc.message() + "); some resumable downloads may be missing.");
+        logWarn("Temp scan stopped early (" + scanEc.message() + "); some resumable downloads may be missing.");
     }
 
     // The same download: same ROM (or file name for manifests without one) and same file.

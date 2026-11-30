@@ -306,7 +306,6 @@ void stopUpdaterWorkers(Updater& updater) {
 }
 
 void initializeUpdaterStatus(App& app) {
-    std::lock_guard<std::mutex> lock(app.status.mutex);
     app.status.updateStatus = "Press A to check for updates.";
 }
 
@@ -322,7 +321,6 @@ void loadStagedUpdateState(App& app) {
     const bool stagedExists = fileExists(stagedPath);
 
     Status& status = app.status;
-    std::lock_guard<std::mutex> lock(status.mutex);
     status.updateStagedPath = stagedPath;
     status.updateDownloaded = pendingRecorded && stagedExists;
     if (status.updateDownloaded) {
@@ -338,7 +336,6 @@ void requestUpdateCheck(App& app) {
     req.config = app.session.snapshot();
     {
         Status& status = app.status;
-        std::lock_guard<std::mutex> lock(status.mutex);
         req.generation = ++app.updater.generation;
         app.updater.latestCheck = req.generation;
         status.updateCheckInFlight = true;
@@ -357,7 +354,6 @@ void requestUpdateDownload(App& app) {
     ensureDirectory(updateDir);
     {
         Status& status = app.status;
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (!status.updateAvailable || status.updateAssetUrl.empty()) {
             status.updateStatus = "No update available to download.";
             return;
@@ -386,7 +382,6 @@ void requestUpdateDownload(App& app) {
 void pollUpdater(App& app) {
     Status& status = app.status;
     if (auto check = app.updater.checkJobs.pollResult()) {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (check->generation == app.updater.latestCheck) {
             status.updateCheckInFlight = false;
             status.updateChecked = check->ok;
@@ -409,7 +404,6 @@ void pollUpdater(App& app) {
         }
     }
     if (auto download = app.updater.downloadJobs.pollResult()) {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (download->generation == app.updater.latestDownload) {
             status.updateDownloadInFlight = false;
             status.updateError.clear();

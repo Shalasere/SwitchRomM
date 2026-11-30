@@ -2,7 +2,7 @@
 
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
-#include "romm/job_manager.hpp"
+#include "romm/latest_job_worker.hpp"
 #include "romm/models.hpp"
 #include "romm/status.hpp"
 
@@ -46,8 +46,7 @@ void pollEnrichedRom(App& app);
 // Y from any view: show the queue, remembering where to go back to.
 void openQueue(App& app);
 // D-pad on QUEUE: move the cursor, or the picked-up item while reordering.
-// Caller holds status.mutex.
-void moveQueueCursorLocked(App& app, int delta);
+void moveQueueCursor(App& app, int delta);
 // A on QUEUE: pick up the selected pending item to reorder it, or drop it.
 void toggleQueueReorder(App& app);
 // Minus on QUEUE while reordering: remove the picked-up item. Returns true if it was removed.

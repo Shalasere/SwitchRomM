@@ -23,6 +23,9 @@
 
 namespace romm {
 
+// The optional startup speed test, shown in the header until a download measures its own speed.
+enum class SpeedTestState { NotRun, Running, Failed, Done };
+
 // One consistent copy of the current (or last) run's progress.
 struct DownloadProgress {
     bool running{false};
@@ -37,8 +40,8 @@ struct DownloadProgress {
     uint64_t fileDone{0};
     uint64_t totalBytes{0}; // the whole run: finished items, the current one, and those waiting
     uint64_t totalDone{0};
-    // Last measured throughput. Negative values come from the startup speed test: see setSpeed.
-    double speedMBps{0.0};
+    double speedMBps{0.0}; // last measured throughput: the speed test's, then the current download's
+    SpeedTestState speedTest{SpeedTestState::NotRun};
 };
 
 // What one frame of the queue and downloading screens needs.
@@ -86,8 +89,9 @@ public:
     // Save the queue; failures are logged.
     void persist();
 
-    // The startup speed test reports here too: -1 while it runs, -2 if it failed.
+    // Downloads report their throughput here; the startup speed test reports its state and result.
     void setSpeed(double mbps);
+    void setSpeedTestState(SpeedTestState state);
 
     bool running() const { return running_.load(); }
 
@@ -141,6 +145,7 @@ private:
     std::atomic<uint64_t> fileDone_{0};
     std::atomic<bool> waiting_{false};
     double speedMBps_{0.0};
+    SpeedTestState speedTest_{SpeedTestState::NotRun};
 };
 
 } // namespace romm

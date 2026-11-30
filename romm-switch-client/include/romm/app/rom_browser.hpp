@@ -2,7 +2,7 @@
 
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
-#include "romm/job_manager.hpp"
+#include "romm/latest_job_worker.hpp"
 #include "romm/app/rom_list.hpp"
 #include "romm/models.hpp"
 #include "romm/status.hpp"
@@ -160,8 +160,7 @@ void openSelectedPlatform(App& app);
 void pollRomFetch(App& app);
 
 // B on PLATFORMS while a ROM list is loading: drop the request and stay put.
-// Caller holds status.mutex.
-void cancelRomFetchLocked(App& app);
+void cancelRomFetch(App& app);
 // Leaving for the ACCOUNT view: ignore every result still in flight.
 void abandonLibraryRequests(App& app);
 // Drop all loaded and cached ROM lists (after a server or account change).

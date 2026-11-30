@@ -1,4 +1,5 @@
 #include "romm/planner.hpp"
+#include "romm/util.hpp"
 #include "romm/logger.hpp"
 #include <algorithm>
 #include <cctype>
@@ -7,19 +8,12 @@
 
 namespace romm {
 
-static std::string toLowerStr(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
-}
-
 DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
     DownloadBundle bundle;
     bundle.romId = g.id;
     bundle.title = g.title;
     bundle.platformSlug = g.platformSlug;
-    std::string slugLower = g.platformSlug;
-    std::transform(slugLower.begin(), slugLower.end(), slugLower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::string slugLower = util::toLowerAscii(g.platformSlug);
     bundle.mode = prefs.defaultMode;
     if (auto it = prefs.bySlug.find(slugLower); it != prefs.bySlug.end()) {
         if (!it->second.mode.empty()) {
@@ -29,9 +23,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
     // Filter files by category=game
     std::vector<RomFile> gameFiles;
     for (const auto& rf : g.files) {
-        std::string cat = rf.category;
-        std::transform(cat.begin(), cat.end(), cat.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const std::string cat = util::toLowerAscii(rf.category);
         if (cat.empty() || cat == "game") {
             gameFiles.push_back(rf);
         }
@@ -51,7 +43,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
         if (dot == std::string::npos) {
             return false;
         }
-        std::string ext = toLowerStr(name.substr(dot));
+        std::string ext = util::toLowerAscii(name.substr(dot));
         return std::find(ignore.begin(), ignore.end(), ext) != ignore.end();
     };
     std::vector<std::string> ignore = prefs.defaultIgnoreExt;
@@ -70,7 +62,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
         avoidTokens = it->second.avoidNameTokens;
     }
     auto hasAvoidToken = [&](const std::string& name) {
-        std::string lower = toLowerStr(name);
+        std::string lower = util::toLowerAscii(name);
         for (const auto& tok : avoidTokens) {
             if (!tok.empty() && lower.find(tok) != std::string::npos) {
                 return true;
@@ -104,7 +96,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             int sc = 0;
             auto dot = rf.name.rfind('.');
             if (dot != std::string::npos) {
-                std::string ext = toLowerStr(rf.name.substr(dot));
+                std::string ext = util::toLowerAscii(rf.name.substr(dot));
                 for (size_t i = 0; i < prefer.size(); ++i) {
                     if (ext == prefer[i]) {
                         sc = static_cast<int>(prefer.size() - i);
@@ -122,7 +114,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
         };
         auto topDir = [](const std::string& path) {
             auto slash = path.find_first_of("/\\");
-            return (slash == std::string::npos) ? std::string() : toLowerStr(path.substr(0, slash));
+            return (slash == std::string::npos) ? std::string() : util::toLowerAscii(path.substr(0, slash));
         };
         const bool rootHasFiles =
             std::any_of(gameFiles.begin(), gameFiles.end(), [&](const RomFile& rf) { return topDir(rf.path).empty(); });
@@ -158,7 +150,7 @@ DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs) {
             if (dot == std::string::npos) {
                 return -1;
             }
-            std::string ext = toLowerStr(rf.name.substr(dot));
+            std::string ext = util::toLowerAscii(rf.name.substr(dot));
             for (size_t i = 0; i < prefer.size(); ++i) {
                 if (ext == prefer[i]) {
                     return static_cast<int>(prefer.size() - i) - (hasAvoidToken(rf.name) ? 1000 : 0);

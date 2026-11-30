@@ -1,4 +1,5 @@
 #include "romm/self_update.hpp"
+#include "romm/util.hpp"
 
 #include "romm/paths.hpp"
 #include "romm/update.hpp"
@@ -11,19 +12,6 @@
 #include <system_error>
 
 namespace romm {
-
-static void trimAsciiWhitespace(std::string& s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) {
-        s.pop_back();
-    }
-    size_t i = 0;
-    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) {
-        i++;
-    }
-    if (i) {
-        s.erase(0, i);
-    }
-}
 
 std::string canonicalSelfNroPath(const std::string& argv0, const std::string& fallback) {
     if (argv0.find("sdmc:/switch/") == 0 && argv0.find(".nro") != std::string::npos) {
@@ -43,7 +31,7 @@ bool readTextFileTrim(const std::string& path, std::string& out) {
     std::fclose(f);
     buf[n] = 0;
     out = buf;
-    trimAsciiWhitespace(out);
+    out = util::trimmed(out);
     return true;
 }
 
@@ -128,7 +116,7 @@ bool parsePendingUpdate(const std::string& text, PendingUpdate& out) {
         }
         std::string line = text.substr(start, end - start);
         start = end + 1;
-        trimAsciiWhitespace(line);
+        line = util::trimmed(line);
         const size_t eq = line.find('=');
         if (eq == std::string::npos) {
             continue;

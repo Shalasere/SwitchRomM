@@ -77,13 +77,13 @@ private:
         if (!ensureFreeSpace(req_.tmpDir, remainingBytes, &freeBytes)) {
             err = "Not enough free space (need " + std::to_string(remainingBytes) + " bytes + margin, have " +
                   std::to_string(freeBytes) + ")";
-            logLine("Free-space recheck failed in stream: " + err);
+            logWarn("Free-space recheck failed in stream: " + err);
             close();
             return false;
         }
         if (!close()) {
             err = "Write failed (flush)";
-            logLine("Flush failed while switching part files");
+            logError("Flush failed while switching part files");
             return false;
         }
         const std::string partPath = partFilePath(req_.tmpDir, static_cast<int>(partIdx));
@@ -93,7 +93,7 @@ private:
         }
         if (!file_) {
             err = "Open part failed";
-            logLine("Open part failed: " + partPath);
+            logError("Open part failed: " + partPath);
             return false;
         }
         // A large stdio buffer cuts the number of SD card writes.
@@ -101,7 +101,7 @@ private:
         setvbuf(file_, ioBuf, _IOFBF, sizeof(ioBuf));
         if (fseek(file_, static_cast<long>(partOff), SEEK_SET) != 0) {
             err = "Seek failed";
-            logLine("Seek failed in part " + partPath + " offset=" + std::to_string(partOff));
+            logError("Seek failed in part " + partPath + " offset=" + std::to_string(partOff));
             close();
             return false;
         }
@@ -414,7 +414,7 @@ bool streamDownload(const StreamRequest& req, TransferSink& sink, const Config& 
         if (err.empty()) {
             err = !streamErr.empty() && streamErr != "Sink aborted" ? streamErr : "Stream failed";
         }
-        logLine("Stream recv error: " + err);
+        logWarn("Stream recv error: " + err);
         return false;
     }
 

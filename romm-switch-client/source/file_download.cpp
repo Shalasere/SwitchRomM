@@ -1,4 +1,5 @@
 #include "romm/file_download.hpp"
+#include "romm/util.hpp"
 
 #include "romm/api.hpp"
 #include "romm/auth.hpp"
@@ -42,7 +43,11 @@ bool awaitConnection(DownloadReporter& reporter, std::atomic<bool>& stop) {
     reporter.setWaitingForNetwork(true);
     const bool connected = waitForInternet(stop, kReconnectWait);
     reporter.setWaitingForNetwork(false);
-    logLine(connected ? "Connection restored; continuing." : "Still no connection; giving up on this file.");
+    if (connected) {
+        logLine("Connection restored; continuing.");
+    } else {
+        logWarn("Still no connection; giving up on this file.");
+    }
     return connected;
 }
 
@@ -50,9 +55,9 @@ bool awaitConnection(DownloadReporter& reporter, std::atomic<bool>& stop) {
 // moves it into the ROM's folder. On failure, error() says why.
 class FileDownload {
 public:
-    FileDownload(Game game, const DownloadFileSpec* spec, DownloadReporter& reporter, const Config& cfg,
-                 std::atomic<bool>& stop)
-        : g_(std::move(game)), spec_(spec), reporter_(reporter), cfg_(cfg), stop_(stop) {}
+    FileDownload(const DownloadBundle& bundle, const DownloadFileSpec& spec, DownloadReporter& reporter,
+                 const Config& cfg, std::atomic<bool>& stop)
+        : g_(fileAsGame(bundle, spec)), spec_(spec), reporter_(reporter), cfg_(cfg), stop_(stop) {}
 
     const std::string& error() const { return err_; }
 
@@ -102,36 +107,31 @@ public:
             if (err_.empty()) {
                 err_ = "Download failed";
             }
-            logLine("Download failed: " + err_);
+            logError("Download failed: " + err_);
             return false;
         }
         return moveIntoPlace();
     }
 
 private:
+    // The file, as the path and manifest helpers take it: the ROM's identity with this file's fields.
+    static Game fileAsGame(const DownloadBundle& bundle, const DownloadFileSpec& spec) {
+        Game g;
+        g.id = bundle.romId;
+        g.title = bundle.title;
+        g.platformSlug = bundle.platformSlug;
+        g.fsName = spec.name;
+        g.fileId = spec.fileId;
+        g.downloadUrl = spec.url;
+        g.sizeBytes = spec.sizeBytes;
+        return g;
+    }
+
     // Where the file goes inside the ROM's folder: the server's relative path, else its name.
     std::string outputRelativePath() const {
-        std::string rel;
-        if (spec_ && !spec_->relativePath.empty()) {
-            rel = sanitizeRelativePath(spec_->relativePath);
-        } else if (!g_.fsName.empty()) {
-            rel = sanitizeRelativePath(g_.fsName);
-        } else if (spec_) {
-            rel = sanitizeRelativePath(spec_->name);
-        } else {
-            rel = sanitizeRelativePath(g_.title);
-            if (rel.empty()) {
-                rel = "rom";
-            }
-            if (!idSuffix_.empty()) {
-                rel += "_" + idSuffix_;
-            }
-            rel += ".nsp";
-        }
-        if (rel.empty()) {
-            rel = "rom_" + idSuffix_ + ".nsp";
-        }
-        return rel;
+        const std::string rel = sanitizeRelativePath(!spec_.relativePath.empty() ? spec_.relativePath : spec_.name);
+        // A name that sanitises to nothing (only dots or separators) still needs a file name.
+        return !rel.empty() ? rel : "file_" + safePathComponent(spec_.fileId);
     }
 
     // "<short title>_<short id>.tmp"
@@ -154,11 +154,11 @@ private:
 
     // A finished output with the expected size (a file, or a FAT32 split folder) is reused.
     bool alreadyOnDisk() {
-        if (!spec_ || spec_->sizeBytes == 0 || outputSizeOnDisk(finalPath_) != spec_->sizeBytes) {
+        if (spec_.sizeBytes == 0 || outputSizeOnDisk(finalPath_) != spec_.sizeBytes) {
             return false;
         }
         logLine("Skipping existing complete file " + finalPath_.string());
-        reporter_.setFileDone(spec_->sizeBytes);
+        reporter_.setFileDone(spec_.sizeBytes);
         return true;
     }
 
@@ -169,7 +169,7 @@ private:
                     " ranges=" + (pf_.supportsRanges ? "true" : "false"));
             return true;
         }
-        logLine("Preflight failed for " + g_.title + " (HEAD/Range probe). Aborting download.");
+        logError("Preflight failed for " + g_.title + " (HEAD/Range probe). Aborting download.");
         if (!internetConnected()) {
             pf_.error = kNotConnectedMessage;
         }
@@ -184,7 +184,7 @@ private:
     void applyServerSize() {
         uint64_t effectiveSize = pf_.contentLength ? pf_.contentLength : g_.sizeBytes;
         if (pf_.contentLength != 0 && pf_.contentLength != g_.sizeBytes) {
-            logLine("Warning: server size " + std::to_string(pf_.contentLength) + " differs from metadata " +
+            logWarn("server size " + std::to_string(pf_.contentLength) + " differs from metadata " +
                     std::to_string(g_.sizeBytes));
         }
         g_.sizeBytes = effectiveSize;
@@ -239,7 +239,7 @@ private:
             std::error_code ec;
             std::filesystem::remove(path, ec);
             if (ec) {
-                logLine("Warning: failed to remove invalid part " + path + " err=" + ec.message());
+                logWarn("failed to remove invalid part " + path + " err=" + ec.message());
             }
         }
         if (plan.partialIndex >= 0 && plan.partialBytes > 0) {
@@ -272,29 +272,27 @@ private:
         logLine("Refreshing metadata for " + g_.title + " after bad response");
         std::string enrichErr;
         if (!enrichGameWithFiles(cfg_, g_, enrichErr, nullptr, &stop_)) {
-            logLine("Metadata refresh failed: " + enrichErr);
+            logWarn("Metadata refresh failed: " + enrichErr);
             err_ = enrichErr;
             return false;
         }
-        if (spec_) {
-            auto refreshed = std::find_if(g_.files.begin(), g_.files.end(),
-                                          [&](const RomFile& file) { return file.id == spec_->fileId; });
-            if (refreshed == g_.files.end()) {
-                err_ = "Selected file disappeared during metadata refresh";
-                return false;
-            }
-            g_.fileId = refreshed->id;
-            g_.fsName = refreshed->name;
-            g_.downloadUrl = refreshed->url;
-            g_.sizeBytes = refreshed->sizeBytes;
+        auto refreshed = std::find_if(g_.files.begin(), g_.files.end(),
+                                      [&](const RomFile& file) { return file.id == spec_.fileId; });
+        if (refreshed == g_.files.end()) {
+            err_ = "Selected file disappeared during metadata refresh";
+            return false;
         }
+        g_.fileId = refreshed->id;
+        g_.fsName = refreshed->name;
+        g_.downloadUrl = refreshed->url;
+        g_.sizeBytes = refreshed->sizeBytes;
         auth_ = authorizationForUrl(cfg_, g_.downloadUrl);
         removeDirRecursive(tmpDir_);
         ensureDirectory(tmpDir_);
         haveBytes_ = 0;
         reporter_.setFileDone(0);
         if (!preflight(g_.downloadUrl, auth_, cfg_.httpTimeoutSeconds, stop_, pf_)) {
-            logLine("Preflight after refresh failed");
+            logWarn("Preflight after refresh failed");
             err_ = pf_.error;
             return false;
         }
@@ -371,7 +369,7 @@ private:
             if (streamDownload(req, reporter_, cfg_, stop_, err_, lastHttpStatus_)) {
                 return true;
             }
-            logLine("Download attempt " + std::to_string(attempt + 1) + " failed: " + err_);
+            logWarn("Download attempt " + std::to_string(attempt + 1) + " failed: " + err_);
             // Take back what this failed attempt counted until the disk has been checked.
             reporter_.setFileDone(haveBytes_);
             if (stop_.load()) {
@@ -437,7 +435,7 @@ private:
     }
 
     Game g_;
-    const DownloadFileSpec* spec_;
+    const DownloadFileSpec& spec_;
     DownloadReporter& reporter_;
     const Config& cfg_;
     std::atomic<bool>& stop_;
@@ -466,10 +464,7 @@ std::string clashingOutputName(const DownloadBundle& b) {
     std::set<std::string> seen;
     for (const auto& f : b.files) {
         std::string name = sanitizeRelativePath(!f.relativePath.empty() ? f.relativePath : f.name);
-        std::string key = name;
-        std::transform(key.begin(), key.end(), key.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (!seen.insert(key).second) {
+        if (!seen.insert(util::toLowerAscii(name)).second) {
             return name;
         }
     }
@@ -489,7 +484,7 @@ bool downloadBundle(const DownloadBundle& bundle, DownloadReporter& reporter, co
     const std::string clash = clashingOutputName(bundle);
     if (!clash.empty()) {
         error = "Two files in " + bundle.title + " would both be saved as \"" + clash + "\"";
-        logLine(error);
+        logError(error);
         return false;
     }
     Game romIdentity;
@@ -499,17 +494,9 @@ bool downloadBundle(const DownloadBundle& bundle, DownloadReporter& reporter, co
     // Until every file is finished the ROM must not look complete, even across restarts.
     markDownloadInProgress(cfg, romIdentity);
     for (size_t i = 0; i < bundle.files.size(); ++i) {
-        const auto& f = bundle.files[i];
-        Game g;
-        g.id = bundle.romId;
-        g.title = bundle.title;
-        g.platformSlug = bundle.platformSlug;
-        g.fsName = f.name;
-        g.fileId = f.fileId;
-        g.downloadUrl = f.url;
-        g.sizeBytes = f.sizeBytes;
-        reporter.beginFile(i, bundle.files.size(), f.sizeBytes);
-        FileDownload file(g, &f, reporter, cfg, stop);
+        const DownloadFileSpec& spec = bundle.files[i];
+        reporter.beginFile(i, bundle.files.size(), spec.sizeBytes);
+        FileDownload file(bundle, spec, reporter, cfg, stop);
         if (!file.run()) {
             error = file.error().empty() ? "Download failed" : file.error();
             return false;

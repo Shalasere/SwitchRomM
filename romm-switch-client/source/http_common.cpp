@@ -1,4 +1,5 @@
 #include "romm/http_common.hpp"
+#include "romm/util.hpp"
 
 #include "romm/logger.hpp"
 #include "romm/server_url.hpp"
@@ -542,12 +543,7 @@ bool httpsUpgradeTarget(const std::string& method, const std::string& url, int s
     if (!parseHttpUrl(url, fromHost, fromPort, fromPath, err) || !parseHttpUrl(location, toHost, toPort, toPath, err)) {
         return false;
     }
-    auto lower = [](std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    };
-    if (lower(fromHost) != lower(toHost) || toPort != "443") {
+    if (util::toLowerAscii(fromHost) != util::toLowerAscii(toHost) || toPort != "443") {
         return false;
     }
     target = location;

@@ -1,4 +1,5 @@
 #include "romm/config.hpp"
+#include "romm/util.hpp"
 #include "romm/paths.hpp"
 #include "romm/logger.hpp"
 #include "romm/json.hpp"
@@ -41,26 +42,8 @@ void setConfigError(std::string& outError, ErrorInfo* outInfo, const std::string
 }
 } // namespace
 
-static std::string toLower(std::string s) {
-    for (auto& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
-
 static bool hasSupportedHttpScheme(const std::string& url) {
     return url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0;
-}
-
-static void trim(std::string& s) {
-    while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) {
-        s.pop_back();
-    }
-    size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) {
-        i++;
-    }
-    s = s.substr(i);
 }
 
 // Strip trailing inline comments for dotenv-style parsing.
@@ -70,7 +53,7 @@ static void trim(std::string& s) {
 //   This preserves values like "abc#123" (no whitespace).
 // - For quoted values: capture the quoted string and ignore any trailing " #..." / " ;...".
 static void stripInlineComment(std::string& val) {
-    trim(val);
+    val = util::trimmed(val);
     if (val.empty()) {
         return;
     }
@@ -113,7 +96,7 @@ static void stripInlineComment(std::string& val) {
                 cut--;
             }
             val = val.substr(0, cut);
-            trim(val);
+            val = util::trimmed(val);
             return;
         }
     }
@@ -124,11 +107,11 @@ static std::vector<std::pair<std::string, std::string>> readEnvPairs(std::istrea
     std::vector<std::pair<std::string, std::string>> pairs;
     std::string line;
     while (std::getline(in, line)) {
-        trim(line);
+        line = util::trimmed(line);
         // Allow common "export KEY=VALUE" style lines.
         if (line.rfind("export ", 0) == 0) {
             line = line.substr(7);
-            trim(line);
+            line = util::trimmed(line);
         }
         if (line.empty() || line[0] == '#' || line[0] == ';') {
             continue;
@@ -137,9 +120,9 @@ static std::vector<std::pair<std::string, std::string>> readEnvPairs(std::istrea
         if (pos == std::string::npos) {
             continue;
         }
-        std::string key = toLower(line.substr(0, pos));
+        std::string key = util::toLowerAscii(line.substr(0, pos));
         std::string val = line.substr(pos + 1);
-        trim(key);
+        key = util::trimmed(key);
         stripInlineComment(val);
         pairs.emplace_back(std::move(key), std::move(val));
     }
@@ -147,7 +130,7 @@ static std::vector<std::pair<std::string, std::string>> readEnvPairs(std::istrea
 }
 
 static bool envTrue(const std::string& value) {
-    const std::string v = toLower(value);
+    const std::string v = util::toLowerAscii(value);
     return v == "1" || v == "true" || v == "yes";
 }
 
@@ -182,7 +165,7 @@ static bool isEnvKey(const std::string& key) {
     return false;
 }
 
-// Releases before 0.4 read .env; it is now only converted into config.json (see migrateEnvFile),
+// Releases before 0.3.5 read .env; it is now only converted into config.json (see migrateEnvFile),
 // and read directly only if that conversion fails.
 static bool parseEnv(const std::string& path, Config& outCfg) {
     std::ifstream f(path);
@@ -205,12 +188,12 @@ static bool parseEnv(const std::string& path, Config& outCfg) {
         } else if (key == "http_timeout_seconds") {
             long secs = 0;
             if (!envSeconds(val, secs) || !setHttpTimeoutSeconds(secs, outCfg)) {
-                logLine("Ignoring invalid HTTP_TIMEOUT_SECONDS (expected 1-3600): " + val);
+                logWarn("Ignoring invalid HTTP_TIMEOUT_SECONDS (expected 1-3600): " + val);
             }
         } else if (key == "fat32_safe") {
             outCfg.fat32Safe = envTrue(val);
         } else if (key == "log_level") {
-            outCfg.logLevel = toLower(val);
+            outCfg.logLevel = util::toLowerAscii(val);
         } else if (key == "speed_test_url") {
             outCfg.speedTestUrl = val;
         } else if (key == "platform_prefs_mode") {
@@ -325,7 +308,7 @@ static bool parseJsonObject(json::Value obj, Config& outCfg, std::string& outErr
     getStr("download_dir", outCfg.downloadDir);
     if (auto timeout = configValue(obj, "http_timeout_seconds", fileSchema).integer()) {
         if (!setHttpTimeoutSeconds(static_cast<long>(*timeout), outCfg)) {
-            logLine("Ignoring invalid http_timeout_seconds (expected 1-3600)");
+            logWarn("Ignoring invalid http_timeout_seconds (expected 1-3600)");
         }
     }
     if (auto fat32 = configValue(obj, "fat32_safe", fileSchema).boolean()) {
@@ -335,7 +318,7 @@ static bool parseJsonObject(json::Value obj, Config& outCfg, std::string& outErr
         std::string lvl;
         getStr("log_level", lvl);
         if (!lvl.empty()) {
-            outCfg.logLevel = toLower(lvl);
+            outCfg.logLevel = util::toLowerAscii(lvl);
         }
     }
     getStr("speed_test_url", outCfg.speedTestUrl);
@@ -450,7 +433,7 @@ static bool migrateEnvFile(const std::string& envPath, const std::string& jsonPa
         }
     }
     if (!replaceFile(jsonPath, b.write(root, true) + "\n")) {
-        logLine("Could not write config.json; still reading .env.");
+        logError("Could not write config.json; still reading .env.");
         return false;
     }
     const std::string migrated = envPath + ".migrated";
@@ -458,7 +441,7 @@ static bool migrateEnvFile(const std::string& envPath, const std::string& jsonPa
     fs::rename(envPath, migrated, ec);
     if (ec) {
         // config.json already holds everything, so reading the .env too changes nothing.
-        logLine("Converted .env into config.json but could not rename it: " + ec.message());
+        logWarn("Converted .env into config.json but could not rename it: " + ec.message());
     } else {
         logLine("Converted .env into config.json; the old file is now .env.migrated.");
     }

@@ -120,7 +120,7 @@ void installStagedUpdate(int argc, char** argv) {
 
 bool mountRomfs() {
     if (R_FAILED(romfsInit())) {
-        logLine("romfs mount failed; using the built-in platform preferences.");
+        logWarn("romfs mount failed; using the built-in platform preferences.");
         return false;
     }
     logLine("romfs mounted.");
@@ -134,7 +134,7 @@ bool openSdlVideo(SdlVideo& video) {
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software"); // must be set before the renderer is created
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) {
-        logLine(std::string("SDL_Init failed: ") + SDL_GetError());
+        logError(std::string("SDL_Init failed: ") + SDL_GetError());
         return false;
     }
     SDL_GameControllerEventState(SDL_ENABLE);
@@ -143,12 +143,12 @@ bool openSdlVideo(SdlVideo& video) {
     video.window = SDL_CreateWindow("RomM Switch Client", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                     ui::kScreenWidth, ui::kScreenHeight, SDL_WINDOW_FULLSCREEN);
     if (!video.window) {
-        logLine(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
+        logError(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
         return false;
     }
     video.renderer = SDL_CreateRenderer(video.window, -1, SDL_RENDERER_SOFTWARE);
     if (!video.renderer) {
-        logLine(std::string("SDL_CreateRenderer (software) failed: ") + SDL_GetError());
+        logError(std::string("SDL_CreateRenderer (software) failed: ") + SDL_GetError());
         return false;
     }
     logLine("Using SDL software renderer.");

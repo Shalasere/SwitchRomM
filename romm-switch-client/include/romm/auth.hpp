@@ -27,14 +27,10 @@ inline std::string authorizationForUrl(const Config& cfg, const std::string& url
         !parseHttpUrl(url, requestHost, requestPort, requestPath, err)) {
         return {};
     }
-    auto lower = [](std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return s;
-    };
     const auto serverScheme = cfg.serverUrl.substr(0, cfg.serverUrl.find(":"));
     const auto requestScheme = url.substr(0, url.find(":"));
-    if (lower(serverHost) != lower(requestHost) || serverPort != requestPort || serverScheme != requestScheme) {
+    if (util::toLowerAscii(serverHost) != util::toLowerAscii(requestHost) || serverPort != requestPort ||
+        serverScheme != requestScheme) {
         return {};
     }
     return authorizationHeader(cfg);

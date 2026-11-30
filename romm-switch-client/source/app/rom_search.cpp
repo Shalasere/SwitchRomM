@@ -17,12 +17,11 @@ constexpr size_t kSearchQueryMaxBytes = 256;
 void submitRemoteSearch(App& app, RemoteSearchRequest req) {
     req.config = app.session.snapshot();
     {
-        std::lock_guard<std::mutex> lock(app.status.mutex);
         RemoteSearch& search = app.browser.remoteSearch;
         search.generation++;
         req.generation = search.generation;
         search.inFlight = true;
-        setNetBusyLocked(app.status, "Remote search...", SDL_GetTicks());
+        setNetBusy(app.status, "Remote search...", SDL_GetTicks());
     }
     logLine("Queued remote search query=\"" + req.query + "\"");
     app.browser.remoteSearchJobs.submit(req);
@@ -38,10 +37,9 @@ void pollRemoteSearch(App& app) {
     Status& status = app.status;
     RomBrowser& browser = app.browser;
     RemoteSearch& search = browser.remoteSearch;
-    std::lock_guard<std::mutex> lock(status.mutex);
     if (done->req.generation != search.generation) {
         if (!browser.romFetchJobs.busy() && !search.inFlight) {
-            clearNetBusyLocked(status);
+            clearNetBusy(status);
         }
         return;
     }
@@ -57,12 +55,12 @@ void pollRemoteSearch(App& app) {
         status.romListOptionsRevision++;
         logLine("Remote search applied results=" + std::to_string(search.games.size()));
     } else if (!done->ok) {
-        logLine("Remote search failed, using local index: " + done->error);
+        logWarn("Remote search failed, using local index: " + done->error);
         search.clear();
         status.romListOptionsRevision++;
     }
     if (!browser.romFetchJobs.busy()) {
-        clearNetBusyLocked(status);
+        clearNetBusy(status);
     }
 }
 
@@ -72,7 +70,6 @@ void editRomSearch(App& app) {
     std::string platformId;
     size_t romCount = 0;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (status.currentView != Status::View::ROMS) {
             return;
         }
@@ -91,7 +88,6 @@ void editRomSearch(App& app) {
     // Large platforms search on the server; smaller ones filter the list already loaded.
     const bool searchServer = !query.empty() && !platformId.empty() && romCount >= kRemoteSearchThreshold;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         status.romSearchQuery = query;
         status.romListOptionsRevision++;
         status.selectedRomIndex = 0;

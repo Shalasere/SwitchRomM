@@ -27,7 +27,7 @@ Pairing on the console is enough. To configure by hand instead, put `config.json
 
 `http://` and `https://` both work; `username` and `password` can replace `api_token`. Comments (`//`) and trailing commas are allowed. A device paired on the console overrides a manual `api_token` for the same server. All keys are in [docs/config.md](docs/config.md).
 
-Older releases also read a `.env` file. The first launch of 0.4 folds it into `config.json` (`config.json` wins where both set a key) and renames it `.env.migrated`.
+Older releases also read a `.env` file. The first launch of 0.3.5 folds it into `config.json` (`config.json` wins where both set a key) and renames it `.env.migrated`.
 
 ### Controls
 
@@ -87,14 +87,14 @@ Bump `APP_VERSION` in `romm-switch-client/Makefile`, commit, then push a matchin
 - [docs/controls.md](docs/controls.md): controller mapping.
 - [docs/downloads.md](docs/downloads.md): download pipeline, resume and retry rules, badges.
 - [docs/logging.md](docs/logging.md): logging behaviour and levels.
-- [docs/DESIGN.md](docs/DESIGN.md) and [docs/ACCOUNT-ARCHITECTURE.md](docs/ACCOUNT-ARCHITECTURE.md): design notes.
+- [docs/DESIGN.md](docs/DESIGN.md): threads, layers, files on the SD card and the app's names. [docs/ACCOUNT-ARCHITECTURE.md](docs/ACCOUNT-ARCHITECTURE.md): pairing and the saved login.
 - [docs/UPDATE-2026-11.md](docs/UPDATE-2026-11.md): the November 2026 update and its hardware validation.
 
 ## Troubleshooting
 
 - `switch_rules` missing or link errors: make sure `DEVKITPRO` is set and the packages above are installed and current.
 - `make run` fails: install `switch-tools` (`nxlink`), open hbmenu's netloader (Y) and check the Switch is on the same network.
-- Nothing in the log: check `LOG_LEVEL` and that `sdmc:/config/romm_switch_client/` is writable. The log is `log.txt` there.
+- Nothing in the log: check `log_level` in `config.json` and that `sdmc:/config/romm_switch_client/` is writable. The log is `log.txt` there.
 - A file fails with HTTP 404: RomM could not find it on disk; rescan the library in RomM.
 
 ## Credits

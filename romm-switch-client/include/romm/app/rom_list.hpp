@@ -34,8 +34,7 @@ inline bool romFilterNeedsQueueState(RomFilter filter) {
 }
 
 // Rebuild status.roms (the filtered, sorted list on screen) from its source list.
-// Caller must hold status.mutex.
-void rebuildVisibleRomsLocked(App& app, bool resetSelection);
+void rebuildVisibleRoms(App& app, bool resetSelection);
 // Rebuild the visible list if its source, options or (for state filters) the queue changed.
 void refreshVisibleRomsIfStale(App& app);
 

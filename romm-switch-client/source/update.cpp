@@ -1,4 +1,5 @@
 #include "romm/update.hpp"
+#include "romm/util.hpp"
 
 #include "romm/json.hpp"
 
@@ -7,18 +8,6 @@
 #include <sstream>
 
 namespace romm {
-
-static std::string trimCopy(const std::string& s) {
-    size_t a = 0;
-    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) {
-        a++;
-    }
-    size_t b = s.size();
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) {
-        b--;
-    }
-    return s.substr(a, b - a);
-}
 
 std::string sha256FromGitHubDigest(const std::string& digest) {
     static const std::string kPrefix = "sha256:";
@@ -80,11 +69,11 @@ bool parseGitHubLatestReleaseJson(const std::string& text, GitHubRelease& out, s
 }
 
 std::string normalizeVersionTag(const std::string& tagOrVersion) {
-    std::string s = trimCopy(tagOrVersion);
+    std::string s = util::trimmed(tagOrVersion);
     if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) {
         s.erase(0, 1);
     }
-    return trimCopy(s);
+    return util::trimmed(s);
 }
 
 static std::vector<int64_t> parseVersionParts(const std::string& s) {

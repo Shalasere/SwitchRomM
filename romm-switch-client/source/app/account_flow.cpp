@@ -140,7 +140,7 @@ void handleAccountAction(App& app, Action action) {
 void openAccountView(App& app) {
     abandonLibraryRequests(app);
     abandonServerProbe(app);
-    clearNetBusyLocked(app.status);
+    clearNetBusy(app.status);
     app.status.currentView = Status::View::ACCOUNT;
     app.viewChangedThisFrame = true;
 }

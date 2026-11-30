@@ -15,7 +15,7 @@ namespace {
 
 // Which list feeds the visible ROMs: remote search results while they match the current
 // platform and query, otherwise the platform's full list.
-bool usesRemoteSearchLocked(const App& app) {
+bool usesRemoteSearch(const App& app) {
     const RemoteSearch& search = app.browser.remoteSearch;
     return search.active && app.status.currentPlatformId == search.platformId &&
            app.status.romSearchQuery == search.query;
@@ -26,7 +26,6 @@ bool usesRemoteSearchLocked(const App& app) {
 void cycleRomFilter(App& app) {
     Status& status = app.status;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (status.currentView != Status::View::ROMS) {
             return;
         }
@@ -58,7 +57,6 @@ void cycleRomFilter(App& app) {
 void cycleRomSort(App& app) {
     Status& status = app.status;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (status.currentView != Status::View::ROMS) {
             return;
         }
@@ -81,10 +79,10 @@ void cycleRomSort(App& app) {
     logLine(std::string("ROM sort -> ") + romSortLabel(status.romSort));
 }
 
-void rebuildVisibleRomsLocked(App& app, bool resetSelection) {
+void rebuildVisibleRoms(App& app, bool resetSelection) {
     Status& status = app.status;
     RomListIndex& index = app.browser.index;
-    const bool fromRemote = usesRemoteSearchLocked(app);
+    const bool fromRemote = usesRemoteSearch(app);
     const auto& source = fromRemote ? app.browser.remoteSearch.games : status.romsAll;
     const uint64_t sourceRevision = fromRemote ? app.browser.remoteSearch.revision : status.romsAllRevision;
 
@@ -209,13 +207,12 @@ void rebuildVisibleRomsLocked(App& app, bool resetSelection) {
 void refreshVisibleRomsIfStale(App& app) {
     Status& status = app.status;
     RomBrowser& browser = app.browser;
-    std::lock_guard<std::mutex> lock(status.mutex);
     const bool sourceChanged = status.romsAllRevision != browser.builtRomsAllRevision ||
                                status.romListOptionsRevision != browser.builtOptionsRevision;
     const uint64_t downloadsRevision = app.downloads.revision();
     const bool queueChanged = downloadsRevision != browser.builtDownloadsRevision;
     if (sourceChanged || (romFilterNeedsQueueState(status.romFilter) && queueChanged)) {
-        rebuildVisibleRomsLocked(app, false);
+        rebuildVisibleRoms(app, false);
     }
     browser.builtRomsAllRevision = status.romsAllRevision;
     browser.builtOptionsRevision = status.romListOptionsRevision;
