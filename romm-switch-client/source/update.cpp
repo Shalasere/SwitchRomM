@@ -1,6 +1,6 @@
 #include "romm/update.hpp"
 
-#include "mini/json.hpp"
+#include "romm/json.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -40,57 +40,35 @@ std::string sha256FromGitHubDigest(const std::string& digest) {
     return hex;
 }
 
-bool parseGitHubLatestReleaseJson(const std::string& json, GitHubRelease& out, std::string& outError) {
+bool parseGitHubLatestReleaseJson(const std::string& text, GitHubRelease& out, std::string& outError) {
     out = GitHubRelease{};
     outError.clear();
 
-    mini::Object obj;
-    if (!mini::parse(json, obj)) {
+    json::Document doc;
+    if (!doc.parse(text) || !doc.root().isObject()) {
         outError = "Failed to parse GitHub release JSON.";
         return false;
     }
+    const json::Value obj = doc.root();
+    out.tagName = obj["tag_name"].stringOr();
+    out.name = obj["name"].stringOr();
+    out.body = obj["body"].stringOr();
+    out.htmlUrl = obj["html_url"].stringOr();
+    out.publishedAt = obj["published_at"].stringOr();
 
-    auto getStr = [&](const char* key, std::string& dst) {
-        auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::String) {
-            dst = it->second.str;
+    for (json::Value v : obj["assets"].items()) {
+        if (!v.isObject()) {
+            continue;
         }
-    };
-
-    getStr("tag_name", out.tagName);
-    getStr("name", out.name);
-    getStr("body", out.body);
-    getStr("html_url", out.htmlUrl);
-    getStr("published_at", out.publishedAt);
-
-    auto itAssets = obj.find("assets");
-    if (itAssets != obj.end() && itAssets->second.type == mini::Value::Type::Array) {
-        for (const auto& v : itAssets->second.array) {
-            if (v.type != mini::Value::Type::Object) {
-                continue;
-            }
-            GitHubAsset a;
-            auto itN = v.object.find("name");
-            if (itN != v.object.end() && itN->second.type == mini::Value::Type::String) {
-                a.name = itN->second.str;
-            }
-            auto itU = v.object.find("browser_download_url");
-            if (itU != v.object.end() && itU->second.type == mini::Value::Type::String) {
-                a.downloadUrl = itU->second.str;
-            }
-            auto itS = v.object.find("size");
-            if (itS != v.object.end() && itS->second.type == mini::Value::Type::Number) {
-                if (itS->second.number > 0) {
-                    a.sizeBytes = static_cast<uint64_t>(itS->second.number);
-                }
-            }
-            auto itD = v.object.find("digest");
-            if (itD != v.object.end() && itD->second.type == mini::Value::Type::String) {
-                a.sha256 = sha256FromGitHubDigest(itD->second.str);
-            }
-            if (!a.name.empty() || !a.downloadUrl.empty()) {
-                out.assets.push_back(std::move(a));
-            }
+        GitHubAsset a;
+        a.name = v["name"].stringOr();
+        a.downloadUrl = v["browser_download_url"].stringOr();
+        a.sizeBytes = v["size"].unsignedOr0();
+        if (auto digest = v["digest"].string()) {
+            a.sha256 = sha256FromGitHubDigest(*digest);
+        }
+        if (!a.name.empty() || !a.downloadUrl.empty()) {
+            out.assets.push_back(std::move(a));
         }
     }
 

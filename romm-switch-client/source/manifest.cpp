@@ -1,117 +1,65 @@
 #include "romm/manifest.hpp"
 #include "romm/models.hpp"
-#include "mini/json.hpp"
+#include "romm/json.hpp"
 #include <algorithm>
-#include <sstream>
 #include <unordered_map>
 
 namespace romm {
 
-namespace {
-// Very small JSON string escaper for manifest string fields.
-// Escapes backslash and quote; other characters pass through as-is.
-std::string escapeJson(const std::string& in) {
-    std::string out;
-    out.reserve(in.size());
-    for (char c : in) {
-        if (c == '\\' || c == '"') {
-            out.push_back('\\');
-        }
-        out.push_back(c);
-    }
-    return out;
-}
-} // namespace
-
 std::string manifestToJson(const Manifest& m) {
-    std::ostringstream oss;
-    oss << "{";
-    oss << "\"romm_id\":\"" << escapeJson(m.rommId) << "\",";
-    oss << "\"file_id\":\"" << escapeJson(m.fileId) << "\",";
-    oss << "\"fs_name\":\"" << escapeJson(m.fsName) << "\",";
+    json::Builder b;
+    json::Node root = b.object();
+    root.set("romm_id", m.rommId).set("file_id", m.fileId).set("fs_name", m.fsName);
     if (!m.title.empty()) {
-        oss << "\"title\":\"" << escapeJson(m.title) << "\",";
+        root.set("title", m.title);
     }
-    oss << "\"url\":\"" << escapeJson(m.url) << "\",";
-    oss << "\"total_size\":" << static_cast<unsigned long long>(m.totalSize) << ",";
-    oss << "\"part_size\":" << static_cast<unsigned long long>(m.partSize) << ",";
-    oss << "\"parts\":[";
-    for (size_t i = 0; i < m.parts.size(); ++i) {
-        const auto& p = m.parts[i];
-        if (i > 0) {
-            oss << ",";
-        }
-        oss << "{"
-            << "\"index\":" << p.index << ","
-            << "\"size\":" << static_cast<unsigned long long>(p.size) << ","
-            << "\"sha256\":\"" << escapeJson(p.sha256) << "\"";
+    root.set("url", m.url).set("total_size", m.totalSize).set("part_size", m.partSize);
+    json::Node parts = b.array();
+    for (const auto& p : m.parts) {
+        json::Node part = b.object();
+        part.set("index", p.index).set("size", p.size).set("sha256", p.sha256);
         if (p.completed) {
-            oss << ",\"done\":true";
+            part.set("done", true);
         }
-        oss << "}";
+        parts.push(part);
     }
-    oss << "]";
+    root.set("parts", parts);
     if (!m.validator.empty()) {
-        oss << ",\"validator\":\"" << escapeJson(m.validator) << "\"";
+        root.set("validator", m.validator);
     }
     if (!m.failureReason.empty()) {
-        oss << ",\"failure_reason\":\"" << escapeJson(m.failureReason) << "\"";
+        root.set("failure_reason", m.failureReason);
     }
-    oss << "}";
-    return oss.str();
+    return b.write(root);
 }
 
-bool manifestFromJson(const std::string& json, Manifest& out, std::string& err) {
+bool manifestFromJson(const std::string& text, Manifest& out, std::string& err) {
     out = Manifest{};
-    mini::Object obj;
-    if (!mini::parse(json, obj)) {
+    json::Document doc;
+    const json::Value obj = doc.parse(text) ? doc.root() : json::Value();
+    if (!obj.isObject()) {
         err = "Invalid manifest JSON";
         return false;
     }
-    auto getStr = [&](const char* key, std::string& dst) {
-        auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::String) {
-            dst = it->second.str;
+    out.rommId = obj["romm_id"].stringOr();
+    out.fileId = obj["file_id"].stringOr();
+    out.fsName = obj["fs_name"].stringOr();
+    out.title = obj["title"].stringOr();
+    out.url = obj["url"].stringOr();
+    out.totalSize = static_cast<uint64_t>(obj["total_size"].integer().value_or(0));
+    out.partSize = static_cast<uint64_t>(obj["part_size"].integer().value_or(0));
+    out.failureReason = obj["failure_reason"].stringOr();
+    out.validator = obj["validator"].stringOr();
+    for (json::Value v : obj["parts"].items()) {
+        if (!v.isObject()) {
+            continue;
         }
-    };
-    auto getNum = [&](const char* key, uint64_t& dst) {
-        auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::Number) {
-            dst = static_cast<uint64_t>(it->second.number);
-        }
-    };
-    getStr("romm_id", out.rommId);
-    getStr("file_id", out.fileId);
-    getStr("fs_name", out.fsName);
-    getStr("title", out.title);
-    getStr("url", out.url);
-    getNum("total_size", out.totalSize);
-    getNum("part_size", out.partSize);
-    getStr("failure_reason", out.failureReason);
-    getStr("validator", out.validator);
-
-    auto pit = obj.find("parts");
-    if (pit != obj.end() && pit->second.type == mini::Value::Type::Array) {
-        for (const auto& v : pit->second.array) {
-            if (v.type != mini::Value::Type::Object) {
-                continue;
-            }
-            ManifestPart p;
-            auto& o = v.object;
-            if (auto it = o.find("index"); it != o.end() && it->second.type == mini::Value::Type::Number) {
-                p.index = static_cast<int>(it->second.number);
-            }
-            if (auto it = o.find("size"); it != o.end() && it->second.type == mini::Value::Type::Number) {
-                p.size = static_cast<uint64_t>(it->second.number);
-            }
-            if (auto it = o.find("sha256"); it != o.end() && it->second.type == mini::Value::Type::String) {
-                p.sha256 = it->second.str;
-            }
-            if (auto it = o.find("done"); it != o.end() && it->second.type == mini::Value::Type::Bool) {
-                p.completed = it->second.boolean;
-            }
-            out.parts.push_back(p);
-        }
+        ManifestPart p;
+        p.index = static_cast<int>(v["index"].integer().value_or(p.index));
+        p.size = static_cast<uint64_t>(v["size"].integer().value_or(0));
+        p.sha256 = v["sha256"].stringOr();
+        p.completed = v["done"].boolean().value_or(false);
+        out.parts.push_back(p);
     }
 
     if (out.rommId.empty() || out.fileId.empty() || out.fsName.empty() || out.url.empty() || out.totalSize == 0 ||

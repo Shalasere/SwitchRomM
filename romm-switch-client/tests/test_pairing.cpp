@@ -1,6 +1,6 @@
 #include "catch.hpp"
 #include "romm/account.hpp"
-#include "romm/json_helpers.hpp"
+#include "romm/json.hpp"
 #include "romm/session.hpp"
 #include <chrono>
 #include <filesystem>
@@ -59,6 +59,14 @@ void until(romm::AccountController& c, uint64_t now, Predicate predicate) {
     } while (std::chrono::steady_clock::now() < deadline);
     REQUIRE(predicate());
 }
+
+// {"detail": "<detail>"} as RomM sends it for pairing errors.
+std::string detailBody(const std::string& detail) {
+    romm::json::Builder b;
+    romm::json::Node root = b.object();
+    root.set("detail", detail);
+    return b.write(root);
+}
 } // namespace
 
 TEST_CASE("Pairing init sends JSON metadata without existing credentials") {
@@ -70,10 +78,10 @@ TEST_CASE("Pairing init sends JSON metadata without existing credentials") {
         for (const auto& h : headers) {
             REQUIRE(h.first != "Authorization");
         }
-        mini::Object body;
-        REQUIRE(mini::parse(options.requestBody, body));
-        REQUIRE(romm::jsonString(body, "client_device_identifier") == "installation-id");
-        REQUIRE(body.at("requested_scopes").array.size() == 2);
+        romm::json::Document body;
+        REQUIRE(body.parse(options.requestBody));
+        REQUIRE(body.root()["client_device_identifier"].stringOr() == "installation-id");
+        REQUIRE(body.root()["requested_scopes"].size() == 2);
         out.parsed.statusCode = 201;
         out.body = initBody;
         return true;
@@ -104,7 +112,7 @@ TEST_CASE("Pairing maps pending slow-down denial and expiry") {
                       std::make_pair("slow_down", romm::PairingResult::Kind::SlowDown),
                       std::make_pair("access_denied", romm::PairingResult::Kind::Denied),
                       std::make_pair("expired_token", romm::PairingResult::Kind::Expired)}) {
-        auto result = romm::requestPairing(req, reply(400, "{\"detail\":" + romm::jsonQuote(pair.first) + "}"));
+        auto result = romm::requestPairing(req, reply(400, detailBody(pair.first)));
         REQUIRE(result.kind == pair.second);
     }
     REQUIRE(romm::requestPairing(req, reply(429, "{}")).kind == romm::PairingResult::Kind::SlowDown);
@@ -268,7 +276,7 @@ TEST_CASE("Denied and expired pairing stop polling") {
         auto tx = [&](const auto&, const auto& url, const auto&, const auto&, auto& out, auto&) {
             ++calls;
             out.parsed.statusCode = url.find("/init") != std::string::npos ? 201 : 400;
-            out.body = out.parsed.statusCode == 201 ? initBody : "{\"detail\":" + romm::jsonQuote(detail) + "}";
+            out.body = out.parsed.statusCode == 201 ? initBody : detailBody(detail);
             return true;
         };
         romm::AccountController account(tmp.path(), tx);

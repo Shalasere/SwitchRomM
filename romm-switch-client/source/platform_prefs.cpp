@@ -4,7 +4,7 @@
 #include <fstream>
 #include <algorithm>
 
-#include "mini/json.hpp"
+#include "romm/json.hpp"
 
 namespace romm {
 
@@ -36,63 +36,46 @@ PlatformPrefs defaultPlatformPrefs() {
     return prefs;
 }
 
+// Each string in a JSON array, passed through `normalize`.
+template <typename Normalize>
+static std::vector<std::string> stringList(json::Value array, Normalize normalize) {
+    std::vector<std::string> out;
+    for (json::Value item : array.items()) {
+        if (auto s = item.string()) {
+            out.push_back(normalize(*s));
+        }
+    }
+    return out;
+}
+
 static bool parsePlatformPrefsJson(const std::string& body, PlatformPrefs& out, std::string& err) {
-    mini::Object obj;
-    if (!mini::parse(body, obj)) {
+    json::Document doc;
+    if (!doc.parse(body) || !doc.root().isObject()) {
         err = "Failed to parse platform prefs JSON";
         return false;
     }
+    const json::Value obj = doc.root();
     PlatformPrefs prefs = defaultPlatformPrefs();
-    if (auto v = obj.find("version"); v != obj.end() && v->second.type == mini::Value::Type::Number) {
-        prefs.version = static_cast<int>(v->second.number);
+    if (auto version = obj["version"].integer()) {
+        prefs.version = static_cast<int>(*version);
     }
-    if (auto d = obj.find("defaults"); d != obj.end() && d->second.type == mini::Value::Type::Object) {
-        const auto& def = d->second.object;
-        if (auto m = def.find("mode"); m != def.end() && m->second.type == mini::Value::Type::String) {
-            prefs.defaultMode = m->second.str;
-        }
-        if (auto ig = def.find("ignore_ext"); ig != def.end() && ig->second.type == mini::Value::Type::Array) {
-            prefs.defaultIgnoreExt.clear();
-            for (const auto& it : ig->second.array) {
-                if (it.type == mini::Value::Type::String) {
-                    prefs.defaultIgnoreExt.push_back(normalizeExt(it.str));
-                }
-            }
+    const json::Value defaults = obj["defaults"];
+    if (defaults.isObject()) {
+        prefs.defaultMode = defaults["mode"].stringOr(prefs.defaultMode);
+        if (defaults["ignore_ext"].isArray()) {
+            prefs.defaultIgnoreExt = stringList(defaults["ignore_ext"], normalizeExt);
         }
     }
-    if (auto p = obj.find("platforms"); p != obj.end() && p->second.type == mini::Value::Type::Object) {
-        for (const auto& kv : p->second.object) {
-            if (kv.second.type != mini::Value::Type::Object) {
-                continue;
-            }
-            PlatformPref pp;
-            const auto& po = kv.second.object;
-            if (auto m = po.find("mode"); m != po.end() && m->second.type == mini::Value::Type::String) {
-                pp.mode = m->second.str;
-            }
-            if (auto pe = po.find("prefer_ext"); pe != po.end() && pe->second.type == mini::Value::Type::Array) {
-                for (const auto& it : pe->second.array) {
-                    if (it.type == mini::Value::Type::String) {
-                        pp.preferExt.push_back(normalizeExt(it.str));
-                    }
-                }
-            }
-            if (auto ig = po.find("ignore_ext"); ig != po.end() && ig->second.type == mini::Value::Type::Array) {
-                for (const auto& it : ig->second.array) {
-                    if (it.type == mini::Value::Type::String) {
-                        pp.ignoreExt.push_back(normalizeExt(it.str));
-                    }
-                }
-            }
-            if (auto av = po.find("avoid_name_tokens"); av != po.end() && av->second.type == mini::Value::Type::Array) {
-                for (const auto& it : av->second.array) {
-                    if (it.type == mini::Value::Type::String) {
-                        pp.avoidNameTokens.push_back(toLower(it.str));
-                    }
-                }
-            }
-            prefs.bySlug[toLower(kv.first)] = pp;
+    for (auto [slug, po] : obj["platforms"].members()) {
+        if (!po.isObject()) {
+            continue;
         }
+        PlatformPref pp;
+        pp.mode = po["mode"].stringOr(pp.mode);
+        pp.preferExt = stringList(po["prefer_ext"], normalizeExt);
+        pp.ignoreExt = stringList(po["ignore_ext"], normalizeExt);
+        pp.avoidNameTokens = stringList(po["avoid_name_tokens"], toLower);
+        prefs.bySlug[toLower(slug)] = pp;
     }
     out = std::move(prefs);
     return true;

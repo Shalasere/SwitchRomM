@@ -11,4 +11,7 @@ bool parseHttpUrl(const std::string& url, std::string& host, std::string& portSt
 // RomM server URL.
 bool normalizeServerUrl(const std::string& input, std::string& normalized);
 
+// RomM gives server-relative paths ("/assets/..."); make one absolute against `serverUrl` and
+// percent-encode what is not URL-safe, keeping its structure and existing %-escapes.
+std::string absoluteServerUrl(const std::string& url, const std::string& serverUrl);
 } // namespace romm

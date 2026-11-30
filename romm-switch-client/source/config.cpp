@@ -1,7 +1,8 @@
 #include "romm/config.hpp"
 #include "romm/paths.hpp"
 #include "romm/logger.hpp"
-#include "mini/json.hpp"
+#include "romm/json.hpp"
+#include <initializer_list>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -191,108 +192,82 @@ static bool parseEnv(const std::string& path, Config& outCfg) {
 constexpr int kConfigSchemaLegacy = 0;
 constexpr int kConfigSchemaCurrent = 1;
 
-static void aliasKeyIfMissing(mini::Object& obj, const char* from, const char* to) {
-    auto fromIt = obj.find(from);
-    if (fromIt == obj.end()) {
-        return;
+// Older key names a schema 0 file may use for each current key, tried in this order.
+struct LegacyKeys {
+    const char* key;
+    std::initializer_list<const char*> aliases;
+};
+
+const LegacyKeys kLegacyKeys[] = {
+    {"server_url", {"SERVER_URL", "serverUrl"}},
+    {"api_token", {"API_TOKEN", "apiToken"}},
+    {"username", {"USERNAME"}},
+    {"password", {"PASSWORD"}},
+    {"platform", {"PLATFORM", "platform_id"}},
+    {"download_dir", {"DOWNLOAD_DIR", "downloadDir", "download_path"}},
+    {"http_timeout_seconds", {"HTTP_TIMEOUT_SECONDS", "httpTimeoutSeconds", "timeout_seconds"}},
+    {"fat32_safe", {"FAT32_SAFE", "fat32Safe", "fat32_split"}},
+    {"log_level", {"LOG_LEVEL", "logLevel"}},
+    {"speed_test_url", {"SPEED_TEST_URL", "speedTestUrl"}},
+    {"platform_prefs_mode", {"PLATFORM_PREFS_MODE", "platformPrefsMode"}},
+    {"platform_prefs_sd", {"PLATFORM_PREFS_SD", "platformPrefsSd"}},
+    {"platform_prefs_romfs", {"PLATFORM_PREFS_ROMFS", "platformPrefsRomfs"}},
+};
+
+// `key` from the config object. A schema 0 file may name it the old way instead.
+static json::Value configValue(json::Value obj, const char* key, int fileSchema) {
+    json::Value value = obj[key];
+    if (value || fileSchema != kConfigSchemaLegacy) {
+        return value;
     }
-    if (obj.find(to) != obj.end()) {
-        return;
+    for (const auto& entry : kLegacyKeys) {
+        if (std::string(entry.key) != key) {
+            continue;
+        }
+        for (const char* alias : entry.aliases) {
+            if (json::Value old = obj[alias]) {
+                return old;
+            }
+        }
     }
-    obj[to] = fromIt->second;
+    return value;
 }
 
-static void migrateSchema0To1(mini::Object& obj) {
-    // Support older/alternate key styles while converging on snake_case JSON keys.
-    aliasKeyIfMissing(obj, "SERVER_URL", "server_url");
-    aliasKeyIfMissing(obj, "API_TOKEN", "api_token");
-    aliasKeyIfMissing(obj, "USERNAME", "username");
-    aliasKeyIfMissing(obj, "PASSWORD", "password");
-    aliasKeyIfMissing(obj, "PLATFORM", "platform");
-    aliasKeyIfMissing(obj, "DOWNLOAD_DIR", "download_dir");
-    aliasKeyIfMissing(obj, "HTTP_TIMEOUT_SECONDS", "http_timeout_seconds");
-    aliasKeyIfMissing(obj, "FAT32_SAFE", "fat32_safe");
-    aliasKeyIfMissing(obj, "LOG_LEVEL", "log_level");
-    aliasKeyIfMissing(obj, "SPEED_TEST_URL", "speed_test_url");
-    aliasKeyIfMissing(obj, "PLATFORM_PREFS_MODE", "platform_prefs_mode");
-    aliasKeyIfMissing(obj, "PLATFORM_PREFS_SD", "platform_prefs_sd");
-    aliasKeyIfMissing(obj, "PLATFORM_PREFS_ROMFS", "platform_prefs_romfs");
-
-    aliasKeyIfMissing(obj, "serverUrl", "server_url");
-    aliasKeyIfMissing(obj, "apiToken", "api_token");
-    aliasKeyIfMissing(obj, "downloadDir", "download_dir");
-    aliasKeyIfMissing(obj, "httpTimeoutSeconds", "http_timeout_seconds");
-    aliasKeyIfMissing(obj, "fat32Safe", "fat32_safe");
-    aliasKeyIfMissing(obj, "logLevel", "log_level");
-    aliasKeyIfMissing(obj, "speedTestUrl", "speed_test_url");
-    aliasKeyIfMissing(obj, "platformPrefsMode", "platform_prefs_mode");
-    aliasKeyIfMissing(obj, "platformPrefsSd", "platform_prefs_sd");
-    aliasKeyIfMissing(obj, "platformPrefsRomfs", "platform_prefs_romfs");
-
-    aliasKeyIfMissing(obj, "platform_id", "platform");
-    aliasKeyIfMissing(obj, "download_path", "download_dir");
-    aliasKeyIfMissing(obj, "timeout_seconds", "http_timeout_seconds");
-    aliasKeyIfMissing(obj, "fat32_split", "fat32_safe");
-}
-
-static bool readSchemaVersion(const mini::Object& obj, int& outVersion, std::string& outError) {
+static bool readSchemaVersion(json::Value obj, int& outVersion, std::string& outError) {
     outVersion = kConfigSchemaLegacy; // missing schema_version implies legacy schema.
-    auto it = obj.find("schema_version");
-    if (it == obj.end()) {
+    const json::Value version = obj["schema_version"];
+    if (!version) {
         return true;
     }
-    if (it->second.type != mini::Value::Type::Number) {
+    if (!version.isNumber()) {
         outError = "Invalid config JSON: schema_version must be a number.";
         return false;
     }
-    if (it->second.number < 0) {
+    const int64_t n = version.integer().value_or(0);
+    if (n < 0) {
         outError = "Invalid config JSON: schema_version must be non-negative.";
         return false;
     }
-    outVersion = static_cast<int>(it->second.number);
-    return true;
-}
-
-static bool migrateSchema(mini::Object& obj, int& schemaVersion, std::string& outError) {
-    if (schemaVersion > kConfigSchemaCurrent) {
-        outError = "Unsupported config schema_version " + std::to_string(schemaVersion) + "; max supported is " +
+    if (n > kConfigSchemaCurrent) {
+        outError = "Unsupported config schema_version " + std::to_string(n) + "; max supported is " +
                    std::to_string(kConfigSchemaCurrent) + ".";
         return false;
     }
-
-    while (schemaVersion < kConfigSchemaCurrent) {
-        if (schemaVersion == 0) {
-            migrateSchema0To1(obj);
-            schemaVersion = 1;
-            continue;
-        }
-        outError = "No migration available for config schema_version " + std::to_string(schemaVersion) + ".";
-        return false;
-    }
+    outVersion = static_cast<int>(n);
     return true;
 }
 
-static bool parseJsonObject(mini::Object& obj, Config& outCfg, std::string& outError) {
-    int schemaVersion = kConfigSchemaLegacy;
-    if (!readSchemaVersion(obj, schemaVersion, outError)) {
+static bool parseJsonObject(json::Value obj, Config& outCfg, std::string& outError) {
+    int fileSchema = kConfigSchemaLegacy;
+    if (!readSchemaVersion(obj, fileSchema, outError)) {
         return false;
     }
-    if (!migrateSchema(obj, schemaVersion, outError)) {
-        return false;
-    }
-
-    outCfg.schemaVersion = schemaVersion;
+    // Schema 0 differs only in key names, which configValue accepts.
+    outCfg.schemaVersion = kConfigSchemaCurrent;
 
     auto getStr = [&](const char* key, std::string& out) {
-        auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::String) {
-            out = it->second.str;
-        }
-    };
-    auto getBool = [&](const char* key, bool& out) {
-        auto it = obj.find(key);
-        if (it != obj.end() && it->second.type == mini::Value::Type::Bool) {
-            out = it->second.boolean;
+        if (auto value = configValue(obj, key, fileSchema).string()) {
+            out = *value;
         }
     };
     getStr("server_url", outCfg.serverUrl);
@@ -301,14 +276,14 @@ static bool parseJsonObject(mini::Object& obj, Config& outCfg, std::string& outE
     getStr("password", outCfg.password);
     getStr("platform", outCfg.platform);
     getStr("download_dir", outCfg.downloadDir);
-    {
-        auto it = obj.find("http_timeout_seconds");
-        if (it != obj.end() && it->second.type == mini::Value::Type::Number &&
-            !setHttpTimeoutSeconds(static_cast<long>(it->second.number), outCfg)) {
+    if (auto timeout = configValue(obj, "http_timeout_seconds", fileSchema).integer()) {
+        if (!setHttpTimeoutSeconds(static_cast<long>(*timeout), outCfg)) {
             logLine("Ignoring invalid http_timeout_seconds (expected 1-3600)");
         }
     }
-    getBool("fat32_safe", outCfg.fat32Safe);
+    if (auto fat32 = configValue(obj, "fat32_safe", fileSchema).boolean()) {
+        outCfg.fat32Safe = *fat32;
+    }
     {
         std::string lvl;
         getStr("log_level", lvl);
@@ -329,12 +304,12 @@ static bool parseJson(const std::string& path, Config& outCfg, std::string& outE
         return false;
     }
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    mini::Object obj;
-    if (!mini::parse(content, obj)) {
+    json::Document doc;
+    if (!doc.parse(content) || !doc.root().isObject()) {
         outError = "Invalid config JSON.";
         return true; // file found but bad
     }
-    if (!parseJsonObject(obj, outCfg, outError)) {
+    if (!parseJsonObject(doc.root(), outCfg, outError)) {
         return true; // file found but invalid/incompatible
     }
     return true;

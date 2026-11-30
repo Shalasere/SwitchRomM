@@ -1,6 +1,6 @@
 #include "romm/account_store.hpp"
 #include "romm/server_url.hpp"
-#include "romm/json_helpers.hpp"
+#include "romm/json.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <filesystem>
@@ -27,30 +27,26 @@ static bool readAccountRecordFile(const std::string& path, AccountRecord& out, s
     }
     std::ifstream input(path, std::ios::binary);
     std::string body((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    mini::Object obj;
-    if (!input || !mini::parse(body, obj)) {
+    json::Document doc;
+    if (!input || !doc.parse(body) || !doc.root().isObject()) {
         err = "Cannot read saved account.";
         return false;
     }
-    auto version = obj.find("version");
-    if (version == obj.end() || version->second.type != mini::Value::Type::Number || version->second.number != 1) {
+    const json::Value obj = doc.root();
+    if (obj["version"].integer() != 1) {
         err = "Unsupported account file version.";
         return false;
     }
-    auto selected = obj.find("use_saved_server");
-    out.useSavedServer =
-        selected != obj.end() && selected->second.type == mini::Value::Type::Bool && selected->second.boolean;
-    auto server = jsonString(obj, "server_url");
+    out.useSavedServer = obj["use_saved_server"].boolean().value_or(false);
+    auto server = obj["server_url"].stringOr();
     std::string normalized;
     if (!normalizeServerUrl(server, normalized)) {
         err = "Saved server URL is invalid.";
         return false;
     }
-    out.credential = {normalized, jsonString(obj, "client_identifier"), jsonString(obj, "access_token"),
-                      jsonString(obj, "device_id"), jsonString(obj, "expires_at")};
-    auto signedOut = obj.find("signed_out");
-    out.signedOut =
-        signedOut != obj.end() && signedOut->second.type == mini::Value::Type::Bool && signedOut->second.boolean;
+    out.credential = {normalized, obj["client_identifier"].stringOr(), obj["access_token"].stringOr(),
+                      obj["device_id"].stringOr(), obj["expires_at"].stringOr()};
+    out.signedOut = obj["signed_out"].boolean().value_or(false);
     if (out.credential.clientIdentifier.empty() || out.credential.clientIdentifier.size() > 255 ||
         out.credential.accessToken.size() > 8192 ||
         out.credential.accessToken.find_first_of("\r\n\t ") != std::string::npos) {
@@ -97,12 +93,17 @@ bool saveAccountRecord(const std::string& path, const AccountRecord& record, std
         err = "Cannot save an invalid account.";
         return false;
     }
-    const std::string data = "{\"version\":1,\"server_url\":" + jsonQuote(normalized) +
-                             ",\"client_identifier\":" + jsonQuote(c.clientIdentifier) +
-                             ",\"access_token\":" + jsonQuote(c.accessToken) +
-                             ",\"device_id\":" + jsonQuote(c.deviceId) + ",\"expires_at\":" + jsonQuote(c.expiresAt) +
-                             ",\"signed_out\":" + (record.signedOut ? "true" : "false") +
-                             ",\"use_saved_server\":" + (record.useSavedServer ? "true" : "false") + "}\n";
+    json::Builder b;
+    json::Node root = b.object();
+    root.set("version", 1)
+        .set("server_url", normalized)
+        .set("client_identifier", c.clientIdentifier)
+        .set("access_token", c.accessToken)
+        .set("device_id", c.deviceId)
+        .set("expires_at", c.expiresAt)
+        .set("signed_out", record.signedOut)
+        .set("use_saved_server", record.useSavedServer);
+    const std::string data = b.write(root) + "\n";
     std::error_code ec;
     auto parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) {
