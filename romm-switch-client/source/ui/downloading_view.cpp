@@ -1,5 +1,5 @@
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 
 #include <algorithm>
@@ -139,33 +139,16 @@ void drawDownloadingView(const FrameContext& frame, ViewChrome& chrome) {
 
 namespace {
 
-// Glyph metrics at the burn-in scale, matching drawText so the box never clips its text.
 constexpr int kBurnInScale = 3;
-constexpr int kBurnInAdvance = glyphAdvance(kBurnInScale);
-constexpr int kBurnInInset = textInset(kBurnInScale);
-constexpr int kBurnInCharHeight = kGlyphHeight * kBurnInScale;
-constexpr int kBoxPadLeft = 10;
+constexpr int kBoxPadLeft = 14;
 constexpr int kBoxPadRight = 14;
-constexpr int kBoxPadY = 10;
-constexpr int kBoxLineGap = kBurnInScale * 3;
+constexpr int kBoxPadY = 12;
+constexpr int kBoxLineGap = kBurnInScale * 4;
 constexpr int kBoxMinWidth = 120;
 constexpr int kBoxMinHeight = 44;
 constexpr float kMaxFrameStepSec = 0.25f; // avoid a big jump after a hitch
-
-// Cut text so the box stays narrower than the screen (with a small outer margin).
-std::string fitBurnInLine(const std::string& text) {
-    constexpr int kMaxBoxWidth = kScreenWidth - 40;
-    constexpr int kMaxTextWidth = kMaxBoxWidth - (kBoxPadLeft + kBoxPadRight);
-    constexpr int kMaxGlyphs = (kMaxTextWidth - kBurnInInset) / kBurnInAdvance;
-    if (static_cast<int>(text.size()) <= kMaxGlyphs) {
-        return text;
-    }
-    return text.substr(0, static_cast<size_t>(kMaxGlyphs - 3)) + "...";
-}
-
-int burnInTextWidth(const std::string& text) {
-    return kBurnInInset + static_cast<int>(text.size()) * kBurnInAdvance;
-}
+// The box stays narrower than the screen, with a small outer margin.
+constexpr int kMaxBurnInTextWidth = kScreenWidth - 40 - kBoxPadLeft - kBoxPadRight;
 
 // Advance the box and bounce it off the screen edges.
 void moveBox(BurnInBox& box, int width, int height) {
@@ -227,22 +210,21 @@ void drawBurnInScreen(const FrameContext& frame) {
         border = {255, 110, 110, 255};
     } else {
         if (!d.title.empty()) {
-            title = foldUtf8ToAscii(d.title, true);
+            title = d.title;
         } else {
             title = d.running ? "Downloading" : "Preparing...";
         }
         const int percent = static_cast<int>(fraction(totalDone, totalBytes) * 100.0f);
         progress = totalBytes > 0 ? ("Progress " + std::to_string(percent) + "%") : "Connecting...";
     }
-    title = fitBurnInLine(title);
-    if (!progress.empty()) {
-        progress = fitBurnInLine(progress);
-    }
+    title = fitText(title, kMaxBurnInTextWidth, kBurnInScale);
+    progress = fitText(progress, kMaxBurnInTextWidth, kBurnInScale);
 
-    const int progressWidth = progress.empty() ? 0 : burnInTextWidth(progress);
-    const int textWidth = std::max(burnInTextWidth(title), progressWidth);
-    const int width = std::max(kBoxMinWidth, kBoxPadLeft + textWidth + kBoxPadRight);
-    const int textHeight = progress.empty() ? kBurnInCharHeight : kBurnInCharHeight * 2 + kBoxLineGap;
+    const int titleWidth = textWidth(title, kBurnInScale);
+    const int progressWidth = textWidth(progress, kBurnInScale);
+    const int width = std::max(kBoxMinWidth, kBoxPadLeft + std::max(titleWidth, progressWidth) + kBoxPadRight);
+    const int lineHeight = capHeight(kBurnInScale);
+    const int textHeight = progress.empty() ? lineHeight : lineHeight * 2 + kBoxLineGap;
     const int height = std::max(kBoxMinHeight, textHeight + kBoxPadY * 2);
     moveBox(frame.state.burnIn, width, height);
 
@@ -253,10 +235,10 @@ void drawBurnInScreen(const FrameContext& frame) {
     SDL_SetRenderDrawColor(renderer, border.r, border.g, border.b, border.a);
     SDL_RenderDrawRect(renderer, &box);
     const SDL_Color textColor{245, 245, 245, 255};
-    drawText(renderer, box.x + kBoxPadLeft, box.y + kBoxPadY, title, textColor, kBurnInScale);
+    drawText(renderer, box.x + (width - titleWidth) / 2, box.y + kBoxPadY, title, textColor, kBurnInScale);
     if (!progress.empty()) {
-        drawText(renderer, box.x + (width - progressWidth) / 2, box.y + kBoxPadY + kBurnInCharHeight + kBoxLineGap,
-                 progress, textColor, kBurnInScale);
+        drawText(renderer, box.x + (width - progressWidth) / 2, box.y + kBoxPadY + lineHeight + kBoxLineGap, progress,
+                 textColor, kBurnInScale);
     }
 }
 

@@ -23,7 +23,7 @@ uint64_t millisecondsSinceBoot() {
 int main(int argc, char** argv) {
     romm::startSystemServices();
     romm::installStagedUpdate(argc, argv);
-    const bool romfsMounted = romm::mountRomfsAndLoadFont();
+    const bool romfsMounted = romm::mountRomfs();
 
     romm::App app;
     app.status.appletMode = romm::launchedAsApplet();

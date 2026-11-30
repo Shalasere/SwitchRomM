@@ -2,7 +2,7 @@
 
 #include "romm/logger.hpp"
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 
 #include <switch.h>
@@ -18,9 +18,7 @@ namespace {
 constexpr size_t kRecentFailuresShown = 3;
 constexpr Uint32 kThrobberDelayMs = 2000; // show the busy spinner only for slow requests
 constexpr Uint32 kThrobberFrameMs = 150;
-// The header's right-hand text is placed using a 12 px per character estimate and kept clear
-// of the system's own battery and clock overlay.
-constexpr int kHeaderCharWidth = 12;
+// The header's right-hand text is kept clear of the system's own battery and clock overlay.
 constexpr int kHeaderRightPadding = 72;
 constexpr int kThrobberGap = 24;
 
@@ -214,7 +212,7 @@ void drawHeaderBar(SDL_Renderer* renderer, SDL_Color barColor, const std::string
     if (right.empty()) {
         return;
     }
-    const int rightWidth = static_cast<int>(right.size()) * kHeaderCharWidth;
+    const int rightWidth = textWidth(right);
     const int rightX = std::max(kTextMargin, kScreenWidth - kHeaderRightPadding - rightWidth);
     drawText(renderer, rightX, kBarTextY, right, kWhite);
     if (!showThrobber) {
@@ -223,8 +221,8 @@ void drawHeaderBar(SDL_Renderer* renderer, SDL_Color barColor, const std::string
     static const char* const kFrames[] = {"|", "/", "-", "\\"};
     const std::string throbber = std::string("[") + kFrames[(SDL_GetTicks() / kThrobberFrameMs) % 4] + "]";
     // Sit in the gap between the title and the right-hand text without touching the title.
-    const int throbberWidth = static_cast<int>(throbber.size()) * kHeaderCharWidth;
-    const int titleEnd = kTextMargin + static_cast<int>(left.size()) * kHeaderCharWidth;
+    const int throbberWidth = textWidth(throbber);
+    const int titleEnd = kTextMargin + textWidth(left);
     const int throbberX = std::max(titleEnd + kThrobberGap, rightX - kThrobberGap - throbberWidth);
     drawText(renderer, throbberX, kBarTextY, throbber, kWhite);
 }
@@ -287,28 +285,6 @@ SDL_Rect drawInfoPanel(SDL_Renderer* renderer, SDL_Color fill) {
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 90);
     SDL_RenderDrawRect(renderer, &panel);
     return panel;
-}
-
-std::string fitText(const std::string& text, size_t maxChars) {
-    std::string clean = foldUtf8ToAscii(text, true);
-    if (clean.size() <= maxChars) {
-        return clean;
-    }
-    return clean.substr(0, maxChars) + "...";
-}
-
-std::string fitTextTight(const std::string& text, double maxUnits) {
-    std::string out;
-    double units = 0.0;
-    for (char c : foldUtf8ToAscii(text, true)) {
-        const double width = (c == ' ') ? 0.5 : 1.0;
-        if (units + width > maxUnits) {
-            return out + "...";
-        }
-        out.push_back(c);
-        units += width;
-    }
-    return out;
 }
 
 int clampSelection(int index, size_t count) {

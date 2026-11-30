@@ -1,7 +1,8 @@
 #include "romm/filesystem.hpp"
 #include "romm/logger.hpp"
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
+#include "romm/util.hpp"
 #include "romm/ui/views.hpp"
 
 #include <algorithm>
@@ -140,7 +141,7 @@ std::string romListHeader(const ScreenSnapshot& snap, int selectedPlatform) {
     if (platformName.empty() && !snap.platforms.empty()) {
         platformName = snap.platforms[static_cast<size_t>(selectedPlatform)].name;
     }
-    const std::string platformLabel = platformName.empty() ? std::string() : fitText(platformName, 18);
+    const std::string platformLabel = platformName.empty() ? std::string() : fitText(platformName, 252);
     std::string header = "ROMS ";
     if (!platformLabel.empty()) {
         header += "[" + platformLabel + "] ";
@@ -149,7 +150,7 @@ std::string romListHeader(const ScreenSnapshot& snap, int selectedPlatform) {
     header += "  Filter: " + std::string(romFilterLabel(snap.romFilter));
     header += "  Sort: " + std::string(romSortLabel(snap.romSort));
     if (!snap.romSearchQuery.empty()) {
-        header += "  Search: " + fitText(snap.romSearchQuery, 12);
+        header += "  Search: " + fitText(snap.romSearchQuery, 168);
     }
     return header;
 }
@@ -163,7 +164,7 @@ void logFirstRowsAfterNavigation(const ScreenSnapshot& snap, int selected, Rende
                  " sel=" + std::to_string(selected),
              "UI");
     if (!snap.romsVisible.empty()) {
-        logDebug(" ROM[v0]=" + fitText(snap.romsVisible[0].title, 60), "UI");
+        logDebug(" ROM[v0]=" + util::ellipsize(snap.romsVisible[0].title, 60), "UI");
     }
     state.romListTraceFrames--;
 }
@@ -206,8 +207,9 @@ void drawRomListView(const FrameContext& frame, ViewChrome& chrome) {
         const bool isSelected = static_cast<int>(snap.romsStart + i) == selected;
         fillRect(renderer, row, isSelected ? SDL_Color{80, 150, 240, 255} : SDL_Color{34, 90, 140, 200});
         // TODO(UI): switch long titles to a scrolling marquee instead of hard ellipsis.
-        drawText(renderer, row.x + 12, row.y + 4, fitTextTight(game.title, 43.0), kWhite);
-        drawText(renderer, row.x + 760, row.y + 4, humanSize(game.sizeBytes), kWhite);
+        constexpr int kSizeColumn = 760; // the size starts here
+        drawText(renderer, row.x + 12, row.y + 4, fitText(game.title, kSizeColumn - 30), kWhite);
+        drawText(renderer, row.x + kSizeColumn, row.y + 4, humanSize(game.sizeBytes), kWhite);
         drawStateBadge(renderer, displayedState(game, frame), row.x + 930, row.y + 4);
     }
 }
