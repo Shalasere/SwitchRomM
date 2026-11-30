@@ -214,21 +214,17 @@ bool hasTerminalHistoryMatch(const std::vector<QueueItem>& history, const QueueI
 
 } // namespace
 
-bool saveQueueState(const Status& status, std::string& outError, const std::string& path) {
+bool saveQueueState(const std::vector<QueueItem>& queue, std::string& outError, const std::string& path) {
     outError.clear();
-    // The UI thread and the download worker both save; serialize snapshot + write so an
-    // older snapshot can never land after a newer one.
+    // The UI thread and the download worker both save; one write at a time.
     static std::mutex saveMutex;
     std::lock_guard<std::mutex> saveLock(saveMutex);
 
     std::vector<QueueItem> snapshot;
-    {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        snapshot.reserve(status.downloadQueue.size());
-        for (const auto& q : status.downloadQueue) {
-            if (shouldPersistState(q.state)) {
-                snapshot.push_back(q);
-            }
+    snapshot.reserve(queue.size());
+    for (const auto& q : queue) {
+        if (shouldPersistState(q.state)) {
+            snapshot.push_back(q);
         }
     }
 
@@ -277,7 +273,8 @@ bool saveQueueState(const Status& status, std::string& outError, const std::stri
     return true;
 }
 
-bool loadQueueState(Status& status, const Config& cfg, std::string& outError, const std::string& path) {
+bool loadQueueState(const Config& cfg, std::vector<QueueItem>& queue, const std::vector<QueueItem>& history,
+                    std::string& outError, const std::string& path) {
     outError.clear();
 
     std::ifstream in(path, std::ios::binary);
@@ -351,24 +348,12 @@ bool loadQueueState(Status& status, const Config& cfg, std::string& outError, co
         return true;
     }
 
-    std::lock_guard<std::mutex> lock(status.mutex);
-    size_t added = 0;
-    for (const auto& qi : recovered) {
-        if (isGameCompletedOnDisk(qi.game, cfg)) {
+    for (auto& qi : recovered) {
+        if (isGameCompletedOnDisk(qi.game, cfg) || hasIdentityMatch(queue, qi) ||
+            hasTerminalHistoryMatch(history, qi)) {
             continue;
         }
-        if (hasIdentityMatch(status.downloadQueue, qi)) {
-            continue;
-        }
-        if (hasTerminalHistoryMatch(status.downloadHistory, qi)) {
-            continue;
-        }
-        status.downloadQueue.push_back(qi);
-        added++;
-    }
-    if (added > 0) {
-        status.downloadQueueRevision++;
-        status.downloadCompleted = false;
+        queue.push_back(std::move(qi));
     }
     return true;
 }

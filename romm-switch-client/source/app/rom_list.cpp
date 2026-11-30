@@ -21,22 +21,6 @@ bool usesRemoteSearchLocked(const App& app) {
            app.status.romSearchQuery == search.query;
 }
 
-std::unordered_map<std::string, QueueState> queueStateByIdLocked(const Status& status) {
-    std::unordered_map<std::string, QueueState> stateById;
-    stateById.reserve(status.downloadQueue.size() + status.downloadHistory.size());
-    for (const auto& item : status.downloadHistory) {
-        if (!item.game.id.empty()) {
-            stateById[item.game.id] = item.state;
-        }
-    }
-    for (const auto& item : status.downloadQueue) {
-        if (!item.game.id.empty()) {
-            stateById[item.game.id] = item.state;
-        }
-    }
-    return stateById;
-}
-
 } // namespace
 
 void cycleRomFilter(App& app) {
@@ -120,7 +104,7 @@ void rebuildVisibleRomsLocked(App& app, bool resetSelection) {
         index.completionFromRemote = fromRemote;
     }
 
-    const auto stateById = queueStateByIdLocked(status);
+    const auto stateById = app.downloads.statesById();
     auto isCompleted = [&](const Game& g) {
         if (g.id.empty()) {
             return false;
@@ -228,15 +212,14 @@ void refreshVisibleRomsIfStale(App& app) {
     std::lock_guard<std::mutex> lock(status.mutex);
     const bool sourceChanged = status.romsAllRevision != browser.builtRomsAllRevision ||
                                status.romListOptionsRevision != browser.builtOptionsRevision;
-    const bool queueChanged = status.downloadQueueRevision != browser.builtQueueRevision ||
-                              status.downloadHistoryRevision != browser.builtHistoryRevision;
+    const uint64_t downloadsRevision = app.downloads.revision();
+    const bool queueChanged = downloadsRevision != browser.builtDownloadsRevision;
     if (sourceChanged || (romFilterNeedsQueueState(status.romFilter) && queueChanged)) {
         rebuildVisibleRomsLocked(app, false);
     }
     browser.builtRomsAllRevision = status.romsAllRevision;
     browser.builtOptionsRevision = status.romListOptionsRevision;
-    browser.builtQueueRevision = status.downloadQueueRevision;
-    browser.builtHistoryRevision = status.downloadHistoryRevision;
+    browser.builtDownloadsRevision = downloadsRevision;
 }
 
 } // namespace romm

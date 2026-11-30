@@ -2,11 +2,9 @@
 
 #include "romm/app/account_flow.hpp"
 #include "romm/app/startup.hpp"
-#include "romm/downloader.hpp"
 #include "romm/filesystem.hpp"
 #include "romm/logger.hpp"
 #include "romm/platform_prefs.hpp"
-#include "romm/queue_store.hpp"
 #include "romm/speed_test.hpp"
 
 #include <SDL2/SDL.h>
@@ -19,7 +17,7 @@ constexpr uint64_t kSpeedTestBytes = 40ULL * 1024ULL * 1024ULL;
 constexpr int kEarlyFramesLogged = 5;
 constexpr uint64_t kIdleBeforeBurnInMs = 3ULL * 60ULL * 1000ULL;
 
-// Status::lastSpeedMBps uses negative values for a test that is running or failed.
+// The speed shown in the header uses negative values for a test that is running or failed.
 constexpr double kSpeedTestPending = -1.0;
 constexpr double kSpeedTestFailed = -2.0;
 
@@ -27,19 +25,15 @@ void startSpeedTest(App& app) {
     if (app.config.speedTestUrl.empty()) {
         return;
     }
-    Status& status = app.status;
-    {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        status.lastSpeedMBps = kSpeedTestPending;
-    }
-    app.speedTest = std::thread([config = app.config, &status, &app]() {
+    app.downloads.setSpeed(kSpeedTestPending);
+    app.speedTest = std::thread([config = app.config, &app]() {
         std::string err;
-        if (runSpeedTest(config, status, kSpeedTestBytes, err, &app.shuttingDown)) {
-            std::lock_guard<std::mutex> lock(status.mutex);
-            logLine("Startup speed test: " + std::to_string(status.lastSpeedMBps) + " MB/s");
+        double mbps = 0.0;
+        if (runSpeedTest(config, kSpeedTestBytes, mbps, err, &app.shuttingDown)) {
+            app.downloads.setSpeed(mbps);
+            logLine("Startup speed test: " + std::to_string(mbps) + " MB/s");
         } else {
-            std::lock_guard<std::mutex> lock(status.mutex);
-            status.lastSpeedMBps = kSpeedTestFailed;
+            app.downloads.setSpeed(kSpeedTestFailed);
             logLine("Startup speed test failed: " + err);
         }
     });
@@ -109,34 +103,24 @@ void loadLocalStorage(App& app) {
     }
     ensureDirectory(config.downloadDir);
 
-    std::string manifestError;
-    if (!loadLocalManifests(status, config, manifestError) && !manifestError.empty()) {
-        logLine("Manifest load warning: " + manifestError);
-    }
-    std::string queueError;
-    if (!loadQueueState(status, config, queueError) && !queueError.empty()) {
-        logLine("Queue state load warning: " + queueError);
-    } else {
-        persistQueueState(status); // rewrite it in the current format
-    }
+    app.downloads.loadSaved(config);
     app.storageInitialized = true;
 }
 
 void pollBackgroundJobs(App& app) {
     pollPlatformList(app);
     // A download worker that finished is joined here so a new run can start.
-    reapDownloadWorkerIfDone();
+    app.downloads.reapIfDone();
     pollRomFetch(app);
     pollRemoteSearch(app);
     pollServerProbe(app);
     pollUpdater(app);
     refreshVisibleRomsIfStale(app);
     pollEnrichedRom(app);
-    applyWorkerEvents(app.status);
 }
 
 void keepAwakeWhileDownloading(App& app) {
-    const bool downloading = app.status.downloadWorkerRunning.load();
+    const bool downloading = app.downloads.running();
     if (downloading != app.keepingAwake) {
         setKeepAwake(downloading);
         app.keepingAwake = downloading;
@@ -176,10 +160,10 @@ void logEarlyFrame(App& app) {
 void stopApp(App& app) {
     logLine("Exiting main loop. running=" + std::to_string(app.running));
     app.shuttingDown.store(true);
-    stopDownloadWorker();
+    app.downloads.stop();
     // Saving an empty queue deletes the saved one, so only save a queue that was loaded.
     if (app.storageInitialized) {
-        persistQueueState(app.status);
+        app.downloads.persist();
     }
     if (app.speedTest.joinable()) {
         app.speedTest.join();

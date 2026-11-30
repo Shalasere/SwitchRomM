@@ -2,7 +2,6 @@
 
 #include "romm/app/account_flow.hpp"
 #include "romm/app/app.hpp"
-#include "romm/downloader.hpp"
 #include "romm/logger.hpp"
 
 #include <algorithm>
@@ -39,7 +38,7 @@ void moveSelection(App& app, int delta) {
             status.selectedRomIndex = clampStep(status.selectedRomIndex, delta, status.roms.size());
             break;
         case Status::View::QUEUE:
-            moveQueueCursorLocked(status, delta);
+            moveQueueCursorLocked(app, delta);
             break;
         default:
             break;
@@ -55,7 +54,7 @@ void beginHeldScroll(App& app, int direction) {
 
 void quit(App& app) {
     app.running = false;
-    stopDownloadWorker();
+    app.downloads.stop();
 }
 
 // Go back to `view`, logging where from. Caller holds status.mutex.
@@ -73,7 +72,7 @@ bool onPlatformsAction(App& app, Action action) {
             openSelectedPlatform(app);
             return true;
         case Action::OpenSearch:
-            if (!status.downloadWorkerRunning.load()) {
+            if (!app.downloads.running()) {
                 openAccountView(app);
             }
             return true;
@@ -201,7 +200,7 @@ bool onQueueAction(App& app, Action action) {
                 }
             }
             if (droppedItem) {
-                persistQueueState(status); // save the new order once, not on every move
+                app.downloads.persist(); // save the new order once, not on every move
             }
             return true;
         }
@@ -244,7 +243,7 @@ bool onDiagnosticsAction(App& app, Action action) {
             }
             return true;
         case Action::OpenSearch:
-            if (!status.downloadWorkerRunning.load()) {
+            if (!app.downloads.running()) {
                 openAccountView(app);
             }
             return true;
@@ -292,7 +291,7 @@ bool onUpdaterAction(App& app, Action action) {
 bool onErrorAction(App& app, Action action) {
     switch (action) {
         case Action::OpenSearch:
-            if (!app.status.downloadWorkerRunning.load()) {
+            if (!app.downloads.running()) {
                 openAccountView(app);
             }
             return true;

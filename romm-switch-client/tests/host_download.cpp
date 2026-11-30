@@ -1,8 +1,9 @@
 // Exercises production metadata, planner, HTTP transport and worker against a local fixture.
 #include "romm/api.hpp"
-#include "romm/downloader.hpp"
+#include "romm/download_manager.hpp"
 #include "romm/planner.hpp"
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <thread>
 
@@ -34,43 +35,44 @@ int main(int argc, char** argv) {
     romm::QueueItem item;
     item.game = game;
     item.bundle = romm::buildBundleFromGame(game, prefs);
-    romm::Status status;
-    status.downloadQueue.push_back(item);
-    romm::startDownloadWorker(status, cfg);
+    const auto statePath = std::filesystem::path(argv[2]) / "queue_state.json";
+    romm::DownloadManager downloads(statePath.string());
+    downloads.enqueue(item);
+    if (!downloads.start(cfg)) {
+        std::cerr << "Worker did not start\n";
+        return 4;
+    }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    bool done = false;
-    while (std::chrono::steady_clock::now() < deadline) {
-        {
-            std::lock_guard<std::mutex> lock(status.mutex);
-            done = !status.downloadHistory.empty();
-        }
-        if (done && !status.downloadWorkerRunning.load()) {
-            break;
-        }
+    while (downloads.running() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    romm::stopDownloadWorker();
-    std::lock_guard<std::mutex> lock(status.mutex);
-    if (!done) {
+    if (downloads.running()) {
+        downloads.stop();
         std::cerr << "Worker timed out\n";
         return 4;
     }
-    const bool failed = status.lastDownloadFailed.load();
+    downloads.reapIfDone();
+    const romm::DownloadProgress progress = downloads.progress();
+    const auto states = downloads.statesById();
     const bool expectFailure = std::string(argv[3]) == "failure";
-    std::cout << status.lastDownloadError << '\n';
-    if (failed != expectFailure) {
+    std::cout << progress.error << '\n';
+    if (progress.failed != expectFailure) {
         return 5;
     }
-    if (expectFailure && status.lastDownloadError.find(argv[4]) == std::string::npos) {
+    if (expectFailure && progress.error.find(argv[4]) == std::string::npos) {
         return 6;
     }
-    if (!expectFailure && status.downloadHistory.back().state != romm::QueueState::Completed) {
+    if (!expectFailure && (states.count(game.id) == 0 || states.at(game.id) != romm::QueueState::Completed)) {
         return 7;
     }
-    if (!expectFailure && status.totalDownloadedBytes.load() != item.bundle.totalSize()) {
-        std::cerr << "Incorrect total downloaded: " << status.totalDownloadedBytes.load() << " expected "
-                  << item.bundle.totalSize() << '\n';
+    if (!expectFailure && progress.totalDone != item.bundle.totalSize()) {
+        std::cerr << "Incorrect total downloaded: " << progress.totalDone << " expected " << item.bundle.totalSize()
+                  << '\n';
         return 8;
+    }
+    if (!expectFailure && progress.totalBytes != progress.totalDone) {
+        std::cerr << "Totals disagree: " << progress.totalDone << " of " << progress.totalBytes << '\n';
+        return 9;
     }
     return 0;
 }

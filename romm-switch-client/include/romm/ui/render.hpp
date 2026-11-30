@@ -2,6 +2,7 @@
 
 #include "romm/account_model.hpp"
 #include "romm/config.hpp"
+#include "romm/download_manager.hpp"
 #include "romm/status.hpp"
 #include "romm/ui/cover_cache.hpp"
 
@@ -16,12 +17,11 @@ namespace romm::ui {
 constexpr int kScreenWidth = 1280;
 constexpr int kScreenHeight = 720;
 
-// Download state per ROM id for the list badges. Rebuilding it means copying the whole queue
-// and history, so it is only refreshed when either revision changes.
+// Download state per ROM id for the list badges, refreshed only when the downloads change.
 struct QueueStateIndex {
     std::unordered_map<std::string, QueueState> byGameId;
-    uint64_t queueRevision{0};
-    uint64_t historyRevision{0};
+    uint64_t revision{0};
+    bool built{false};
 };
 
 // Checking whether a ROM is already on the SD card touches the filesystem, so results for the
@@ -68,8 +68,8 @@ struct RenderState {
 };
 
 // Draw one full frame of the current view and present it.
-void renderFrame(SDL_Renderer* renderer, const Status& status, const Config& config, const AccountSnapshot& account,
-                 RenderState& state);
+void renderFrame(SDL_Renderer* renderer, const Status& status, const DownloadManager& downloads, const Config& config,
+                 const AccountSnapshot& account, RenderState& state);
 
 // Upper-case view name used in logs ("PLATFORMS", "ROMS", ...).
 const char* viewName(Status::View view);

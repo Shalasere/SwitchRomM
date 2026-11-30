@@ -8,7 +8,6 @@
 #include <functional>
 
 namespace romm {
-struct Status;
 
 struct HttpResponse {
     int statusCode = 0;
@@ -30,7 +29,6 @@ struct GamesPage {
 // RomM HTTP API client. Each call returns false with a message (and, if asked, an ErrorInfo) on failure.
 bool fetchPlatformList(const Config& cfg, std::vector<Platform>& outPlatforms, std::string& outError,
                        ErrorInfo* outInfo = nullptr);
-bool fetchPlatforms(const Config& cfg, Status& status, std::string& outError, ErrorInfo* outInfo = nullptr);
 bool fetchGamesPageForPlatform(const Config& cfg, const std::string& platformId, size_t offset, size_t limit,
                                GamesPage& outPage, std::string& outError, ErrorInfo* outInfo = nullptr);
 bool fetchRomsIdentifiersDigest(const Config& cfg, const std::string& platformId, std::string& outDigest,

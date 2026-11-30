@@ -1,21 +1,17 @@
-#include "romm/downloader.hpp"
+#include "romm/file_download.hpp"
 
 #include "romm/api.hpp"
 #include "romm/auth.hpp"
 #include "romm/download_storage.hpp"
-#include "romm/download_transfer.hpp"
 #include "romm/filesystem.hpp"
 #include "romm/logger.hpp"
 #include "romm/manifest.hpp"
 #include "romm/network.hpp"
-#include "romm/queue_store.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <filesystem>
-#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -37,59 +33,31 @@ constexpr uint64_t kTinyContentThreshold = 1024ULL * 1024ULL;
 constexpr size_t kTempTitleChars = 12;
 constexpr size_t kTempIdChars = 8;
 
-struct DownloadContext {
-    std::thread worker;
-    std::atomic<bool> stopRequested{false};
-    Status* status{nullptr};
-    Config cfg;
-};
-
-DownloadContext gCtx; // the one download worker and what it works on
-
 // If the connection is down, wait for it and say so on screen. Returns true when the network is up.
-bool awaitConnection(Status& status) {
+bool awaitConnection(DownloadReporter& reporter, std::atomic<bool>& stop) {
     if (internetConnected()) {
         return true;
     }
     logLine("No internet connection; waiting for Wi-Fi before continuing.");
-    status.waitingForNetwork.store(true);
-    const bool connected = waitForInternet(gCtx.stopRequested, kReconnectWait);
-    status.waitingForNetwork.store(false);
+    reporter.setWaitingForNetwork(true);
+    const bool connected = waitForInternet(stop, kReconnectWait);
+    reporter.setWaitingForNetwork(false);
     logLine(connected ? "Connection restored; continuing." : "Still no connection; giving up on this file.");
     return connected;
 }
 
-void recomputeTotals(Status& st) {
-    uint64_t remaining = 0;
-    for (auto& q : st.downloadQueue) {
-        uint64_t sz = q.bundle.totalSize();
-        if (sz == 0) {
-            sz = q.game.sizeBytes;
-        }
-        remaining += sz;
-    }
-    st.totalDownloadBytes.store(st.totalDownloadedBytes.load() + remaining);
-}
-
-void setDownloadFailureState(Status& status, bool failed, const std::string& message) {
-    withStatusLock(status, [&]() {
-        status.lastDownloadFailed.store(failed);
-        status.lastDownloadError = message;
-        return 0;
-    });
-    postWorkerEvent(status, WorkerEvent{WorkerEventType::DownloadFailureState, failed, message});
-}
-
 // Downloads one file of a bundle into temp part files, resuming whatever is already there, then
-// moves it into the ROM's folder. Failures are reported through setDownloadFailureState.
+// moves it into the ROM's folder. On failure, error() says why.
 class FileDownload {
 public:
-    FileDownload(Game game, const DownloadFileSpec* spec, Status& status, const Config& cfg)
-        : g_(std::move(game)), spec_(spec), status_(status), cfg_(cfg) {}
+    FileDownload(Game game, const DownloadFileSpec* spec, DownloadReporter& reporter, const Config& cfg,
+                 std::atomic<bool>& stop)
+        : g_(std::move(game)), spec_(spec), reporter_(reporter), cfg_(cfg), stop_(stop) {}
+
+    const std::string& error() const { return err_; }
 
     bool run() {
         auth_ = authorizationForUrl(cfg_, g_.downloadUrl);
-        downloadedBeforeFile_ = status_.totalDownloadedBytes.load();
         // Final outputs live under <downloadDir>/<platform>/<rom>/...
         baseDir_ = romFinalDir(cfg_, g_);
         ensureDirectory(baseDir_);
@@ -120,7 +88,6 @@ public:
             return false;
         }
         applyServerSize();
-        totalSize_ = status_.currentDownloadSize.load();
         partSize_ = partSizeFor(cfg_, totalSize_);
         prepareManifest();
         if (!resumeFromTempParts()) {
@@ -132,9 +99,10 @@ public:
         // Checked after the size check: a metadata refresh there clears the temp data.
         const bool alreadyComplete = haveAllBytes();
         if (!alreadyComplete && !transferWithRetries()) {
-            const std::string message = err_.empty() ? "Download failed" : err_;
-            setDownloadFailureState(status_, true, message);
-            logLine("Download failed: " + message);
+            if (err_.empty()) {
+                err_ = "Download failed";
+            }
+            logLine("Download failed: " + err_);
             return false;
         }
         return moveIntoPlace();
@@ -190,14 +158,13 @@ private:
             return false;
         }
         logLine("Skipping existing complete file " + finalPath_.string());
-        status_.totalDownloadedBytes.fetch_add(spec_->sizeBytes);
-        status_.currentDownloadedBytes.store(spec_->sizeBytes);
+        reporter_.setFileDone(spec_->sizeBytes);
         return true;
     }
 
     bool runPreflight() {
-        awaitConnection(status_);
-        if (preflight(g_.downloadUrl, auth_, cfg_.httpTimeoutSeconds, gCtx.stopRequested, pf_)) {
+        awaitConnection(reporter_, stop_);
+        if (preflight(g_.downloadUrl, auth_, cfg_.httpTimeoutSeconds, stop_, pf_)) {
             logLine("Preflight for " + g_.title + " len=" + std::to_string(pf_.contentLength) +
                     " ranges=" + (pf_.supportsRanges ? "true" : "false"));
             return true;
@@ -206,37 +173,23 @@ private:
         if (!internetConnected()) {
             pf_.error = kNotConnectedMessage;
         }
-        setDownloadFailureState(status_, true, pf_.error);
         // Leave a manifest with the reason so the failure still shows after a restart.
         Manifest failed = buildManifestFor(g_, g_.sizeBytes, partSizeFor(cfg_, g_.sizeBytes));
         failed.failureReason = pf_.error;
         writeManifestFile(manifestPath_, failed);
-        return false;
+        return fail(pf_.error);
     }
 
-    // The server's size wins over RomM's metadata; adjust the progress totals to match.
+    // The server's size wins over RomM's metadata.
     void applyServerSize() {
         uint64_t effectiveSize = pf_.contentLength ? pf_.contentLength : g_.sizeBytes;
         if (pf_.contentLength != 0 && pf_.contentLength != g_.sizeBytes) {
             logLine("Warning: server size " + std::to_string(pf_.contentLength) + " differs from metadata " +
                     std::to_string(g_.sizeBytes));
         }
-        if (effectiveSize == 0) {
-            effectiveSize = g_.sizeBytes;
-        }
-        std::lock_guard<std::mutex> lock(status_.mutex);
-        status_.currentDownloadSize.store(effectiveSize);
         g_.sizeBytes = effectiveSize;
-        if (!status_.downloadQueue.empty()) {
-            // Replace the queued size so recomputeTotals uses the effective size.
-            status_.downloadQueue.front().game.sizeBytes = effectiveSize;
-        }
-        const uint64_t curTotal = status_.totalDownloadBytes.load();
-        if (curTotal >= originalSize_) {
-            status_.totalDownloadBytes.store(curTotal - originalSize_ + effectiveSize);
-        } else {
-            status_.totalDownloadBytes.store(effectiveSize);
-        }
+        totalSize_ = effectiveSize;
+        reporter_.setFileSize(effectiveSize);
     }
 
     // Reuse the temp manifest only if it still describes this file; otherwise start over.
@@ -265,7 +218,7 @@ private:
         }
     }
 
-    // Count the temp parts that match the manifest, drop the rest, and credit what is already
+    // Count the temp parts that match the manifest, drop the rest, and report what is already
     // downloaded. Fails only if the SD card lacks room for the remainder.
     bool resumeFromTempParts() {
         const ResumePlan plan = planResume(manifest_, scanPartFiles(tmpDir_));
@@ -303,19 +256,9 @@ private:
         }
 
         haveBytes_ = std::min<uint64_t>(plan.bytesHave, totalSize_);
-        {
-            std::lock_guard<std::mutex> lock(status_.mutex);
-            status_.currentDownloadSize.store(totalSize_);
-            status_.currentDownloadedBytes.store(haveBytes_);
-            status_.currentDownloadTitle = g_.title;
-        }
+        reporter_.setFileDone(haveBytes_);
         logLine("Resume state: haveBytes=" + std::to_string(haveBytes_) + " total=" + std::to_string(totalSize_) +
                 " ranges=" + (pf_.supportsRanges ? "true" : "false"));
-        // Count bytes already on disk toward the overall total so the bar does not go backwards.
-        if (haveBytes_ > 0) {
-            status_.totalDownloadedBytes.fetch_add(haveBytes_);
-            creditedExisting_ = haveBytes_;
-        }
         return true;
     }
 
@@ -328,7 +271,7 @@ private:
         refreshedMetadata_ = true;
         logLine("Refreshing metadata for " + g_.title + " after bad response");
         std::string enrichErr;
-        if (!enrichGameWithFiles(cfg_, g_, enrichErr, nullptr, &gCtx.stopRequested)) {
+        if (!enrichGameWithFiles(cfg_, g_, enrichErr, nullptr, &stop_)) {
             logLine("Metadata refresh failed: " + enrichErr);
             err_ = enrichErr;
             return false;
@@ -349,30 +292,19 @@ private:
         removeDirRecursive(tmpDir_);
         ensureDirectory(tmpDir_);
         haveBytes_ = 0;
-        creditedExisting_ = 0;
-        status_.currentDownloadedBytes.store(0);
-        status_.totalDownloadedBytes.store(downloadedBeforeFile_);
-        status_.currentDownloadSize.store(g_.sizeBytes);
-        {
-            std::lock_guard<std::mutex> lock(status_.mutex);
-            status_.currentDownloadTitle = g_.title;
-        }
-        if (!preflight(g_.downloadUrl, auth_, cfg_.httpTimeoutSeconds, gCtx.stopRequested, pf_)) {
+        reporter_.setFileDone(0);
+        if (!preflight(g_.downloadUrl, auth_, cfg_.httpTimeoutSeconds, stop_, pf_)) {
             logLine("Preflight after refresh failed");
             err_ = pf_.error;
             return false;
         }
         logLine("Refresh succeeded; new URL=" + g_.downloadUrl + " len=" + std::to_string(pf_.contentLength));
-        const uint64_t refreshedSize = pf_.contentLength ? pf_.contentLength : g_.sizeBytes;
-        const uint64_t previousTotal = status_.totalDownloadBytes.load();
-        status_.totalDownloadBytes.store((previousTotal >= totalSize_ ? previousTotal - totalSize_ : 0) +
-                                         refreshedSize);
-        totalSize_ = refreshedSize;
+        totalSize_ = pf_.contentLength ? pf_.contentLength : g_.sizeBytes;
         g_.sizeBytes = totalSize_;
+        reporter_.setFileSize(totalSize_);
         partSize_ = partSizeFor(cfg_, totalSize_);
         manifest_ = buildManifestFor(g_, totalSize_, partSize_);
         writeManifestFile(manifestPath_, manifest_);
-        status_.currentDownloadSize.store(totalSize_);
         return true;
     }
 
@@ -381,31 +313,14 @@ private:
         logLine("Server does not support Range; restarting download for " + g_.title);
         removeDirRecursive(tmpDir_);
         ensureDirectory(tmpDir_);
-        if (creditedExisting_ > 0) {
-            const uint64_t curTotal = status_.totalDownloadedBytes.load();
-            if (curTotal >= creditedExisting_) {
-                status_.totalDownloadedBytes.fetch_sub(creditedExisting_);
-            } else {
-                status_.totalDownloadedBytes.store(0);
-            }
-            creditedExisting_ = 0;
-        }
-        status_.currentDownloadedBytes.store(0);
         haveBytes_ = 0;
+        reporter_.setFileDone(0);
     }
 
     // After a failed attempt, continue from what actually reached the SD card.
     void resyncWithDisk() {
-        if (!pf_.supportsRanges) {
-            status_.currentDownloadedBytes.store(0);
-            haveBytes_ = 0;
-            return;
-        }
-        haveBytes_ = std::min<uint64_t>(partBytesOnDisk(tmpDir_), totalSize_);
-        status_.currentDownloadedBytes.store(haveBytes_);
-        // The overall count includes previously completed bundle files.
-        status_.totalDownloadedBytes.store(downloadedBeforeFile_ + haveBytes_);
-        creditedExisting_ = haveBytes_;
+        haveBytes_ = pf_.supportsRanges ? std::min<uint64_t>(partBytesOnDisk(tmpDir_), totalSize_) : 0;
+        reporter_.setFileDone(haveBytes_);
     }
 
     // Every byte may already be in temp (e.g. finalize was interrupted): then go straight to
@@ -428,10 +343,8 @@ private:
         logLine("Tiny Content-Length (" + std::to_string(pf_.contentLength) + " bytes) for " + g_.title +
                 "; attempting metadata refresh");
         if (!refreshMetadata()) {
-            err_ = "Server returned unexpected Content-Length (" + std::to_string(pf_.contentLength) + " bytes)";
-            return fail(err_);
+            return fail("Server returned unexpected Content-Length (" + std::to_string(pf_.contentLength) + " bytes)");
         }
-        totalSize_ = status_.currentDownloadSize.load();
         return true;
     }
 
@@ -439,13 +352,12 @@ private:
     // refreshes the URL once and starts the attempts again.
     bool transferWithRetries() {
         int attempt = 0;
-        while (attempt < kMaxStreamAttempts && !gCtx.stopRequested.load()) {
+        while (attempt < kMaxStreamAttempts && !stop_.load()) {
             if (!pf_.supportsRanges && haveBytes_ > 0) {
                 restartWithoutRange();
             }
             const bool useRange = pf_.supportsRanges && haveBytes_ > 0;
             err_.clear();
-            const uint64_t totalBefore = status_.totalDownloadedBytes.load();
             logLine("Begin stream attempt " + std::to_string(attempt + 1) + " range=" + (useRange ? "true" : "false") +
                     " haveBytes=" + std::to_string(haveBytes_) + " totalSize=" + std::to_string(totalSize_));
             StreamRequest req;
@@ -456,23 +368,19 @@ private:
             req.totalSize = totalSize_;
             req.partSize = partSize_;
             req.tmpDir = tmpDir_;
-            if (streamDownload(req, status_, cfg_, gCtx.stopRequested, err_, lastHttpStatus_)) {
+            if (streamDownload(req, reporter_, cfg_, stop_, err_, lastHttpStatus_)) {
                 return true;
             }
             logLine("Download attempt " + std::to_string(attempt + 1) + " failed: " + err_);
-            // Take back the bytes this failed attempt counted, so overall never passes 100%.
-            const uint64_t totalAfter = status_.totalDownloadedBytes.load();
-            if (totalAfter > totalBefore) {
-                status_.totalDownloadedBytes.fetch_sub(totalAfter - totalBefore);
-            }
-            status_.currentDownloadedBytes.store(haveBytes_);
-            if (gCtx.stopRequested.load()) {
+            // Take back what this failed attempt counted until the disk has been checked.
+            reporter_.setFileDone(haveBytes_);
+            if (stop_.load()) {
                 return false;
             }
             // A dropped connection (sleep, Wi-Fi blip) is not the server's fault: wait for it, then
             // resume from the bytes already on disk without using up an attempt.
             const bool connectionWasLost = !internetConnected();
-            if (connectionWasLost && !awaitConnection(status_)) {
+            if (connectionWasLost && !awaitConnection(reporter_, stop_)) {
                 err_ = kNotConnectedMessage;
                 return false;
             }
@@ -518,28 +426,23 @@ private:
         const std::filesystem::path stop = std::filesystem::path(cfg_.downloadDir) / "temp";
         removeEmptyParents(std::filesystem::path(tempRoot_).parent_path(), stop);
         removeEmptyParents(std::filesystem::path(tempRoot_).parent_path().parent_path(), stop);
-        {
-            std::lock_guard<std::mutex> lock(status_.mutex);
-            status_.currentDownloadedBytes.store(totalSize_);
-            status_.lastDownloadError.clear();
-            status_.lastDownloadFailed.store(false);
-        }
+        reporter_.setFileDone(totalSize_);
         logLine("File complete: " + (g_.fsName.empty() ? g_.title : g_.fsName));
         return true;
     }
 
     bool fail(const std::string& message) {
-        setDownloadFailureState(status_, true, message);
+        err_ = message;
         return false;
     }
 
     Game g_;
     const DownloadFileSpec* spec_;
-    Status& status_;
+    DownloadReporter& reporter_;
     const Config& cfg_;
+    std::atomic<bool>& stop_;
 
     std::string auth_;
-    uint64_t downloadedBeforeFile_{0};
     std::string baseDir_;
     std::string idSuffix_;
     std::filesystem::path finalPath_;
@@ -553,15 +456,13 @@ private:
     uint64_t totalSize_{0};
     uint64_t partSize_{0};
     uint64_t haveBytes_{0};
-    uint64_t creditedExisting_{0}; // bytes from earlier sessions counted in the overall total
     bool refreshedMetadata_{false};
     std::string err_;
 };
 
-// Download a bundle (supports multiple files iteratively).
 // Two files that would be saved under the same name (FAT32 and exFAT ignore case) would overwrite
 // each other while both are reported complete. Returns the clashing name, or an empty string.
-static std::string clashingOutputName(const DownloadBundle& b) {
+std::string clashingOutputName(const DownloadBundle& b) {
     std::set<std::string> seen;
     for (const auto& f : b.files) {
         std::string name = sanitizeRelativePath(!f.relativePath.empty() ? f.relativePath : f.name);
@@ -575,235 +476,49 @@ static std::string clashingOutputName(const DownloadBundle& b) {
     return std::string();
 }
 
-bool downloadBundle(const DownloadBundle& bundle, Status& status, const Config& cfg) {
-    const DownloadBundle& b = bundle;
-    if (b.files.empty()) {
-        logLine("Bundle has no files; falling back to single file from game metadata");
+} // namespace
+
+bool downloadBundle(const DownloadBundle& bundle, DownloadReporter& reporter, const Config& cfg,
+                    std::atomic<bool>& stop, std::string& error) {
+    error.clear();
+    if (bundle.files.empty()) {
+        error = "No files to download";
+        logLine("Bundle " + bundle.title + " has no files");
         return false;
     }
-    const std::string clash = clashingOutputName(b);
+    const std::string clash = clashingOutputName(bundle);
     if (!clash.empty()) {
-        const std::string message = "Two files in " + b.title + " would both be saved as \"" + clash + "\"";
-        logLine(message);
-        setDownloadFailureState(status, true, message);
+        error = "Two files in " + bundle.title + " would both be saved as \"" + clash + "\"";
+        logLine(error);
         return false;
     }
-    status.currentDownloadFileCount.store(b.files.size());
     Game romIdentity;
-    romIdentity.id = b.romId;
-    romIdentity.title = b.title;
-    romIdentity.platformSlug = b.platformSlug;
+    romIdentity.id = bundle.romId;
+    romIdentity.title = bundle.title;
+    romIdentity.platformSlug = bundle.platformSlug;
     // Until every file is finished the ROM must not look complete, even across restarts.
     markDownloadInProgress(cfg, romIdentity);
-    bool ok = true;
-    for (size_t i = 0; i < b.files.size(); ++i) {
-        const auto& f = b.files[i];
+    for (size_t i = 0; i < bundle.files.size(); ++i) {
+        const auto& f = bundle.files[i];
         Game g;
-        g.id = b.romId;
-        g.title = b.title;
-        g.platformSlug = b.platformSlug;
+        g.id = bundle.romId;
+        g.title = bundle.title;
+        g.platformSlug = bundle.platformSlug;
         g.fsName = f.name;
         g.fileId = f.fileId;
         g.downloadUrl = f.url;
         g.sizeBytes = f.sizeBytes;
-        status.currentDownloadIndex.store(static_cast<size_t>(i));
-        if (!FileDownload(g, &f, status, cfg).run()) {
-            ok = false;
-            break;
+        reporter.beginFile(i, bundle.files.size(), f.sizeBytes);
+        FileDownload file(g, &f, reporter, cfg, stop);
+        if (!file.run()) {
+            error = file.error().empty() ? "Download failed" : file.error();
+            return false;
         }
     }
-    if (ok) {
-        clearDownloadInProgress(cfg, romIdentity);
-        logLine("Download complete: " + b.title + " (" + std::to_string(b.files.size()) + " file" +
-                (b.files.size() == 1 ? "" : "s") + ")");
-    }
-    return ok;
-}
-
-// Background worker: processes the downloadQueue sequentially, updating Status.
-void workerLoop() {
-    Status* st = gCtx.status;
-    Config cfg = gCtx.cfg;
-    if (!st) {
-        return;
-    }
-    // NOTE: this thread mutates Status; use Status::mutex to guard non-atomic fields.
-    st->downloadWorkerRunning.store(true);
-    {
-        std::lock_guard<std::mutex> lock(st->mutex);
-        st->downloadCompleted = false;
-        st->totalDownloadBytes.store(0);
-        st->totalDownloadedBytes.store(0);
-        for (auto& q : st->downloadQueue) {
-            uint64_t sz = q.bundle.totalSize();
-            if (sz == 0) {
-                sz = q.game.sizeBytes;
-            }
-            st->totalDownloadBytes.fetch_add(sz);
-        }
-        for (auto& q : st->downloadQueue) {
-            q.state = QueueState::Pending;
-        }
-        st->downloadQueueRevision++;
-    }
-    setDownloadFailureState(*st, false, "");
-    st->currentDownloadFileCount.store(0);
-    logLine("Worker start, total bytes=" + std::to_string(st->totalDownloadBytes.load()));
-    size_t failedItems = 0;
-    std::string lastFailure;
-    while (true) {
-        QueueItem next;
-        {
-            std::lock_guard<std::mutex> lock(st->mutex);
-            if (st->downloadQueue.empty() || gCtx.stopRequested.load()) {
-                // Cleared under the same lock as the empty check: an item queued after this point
-                // sees no running worker and starts a new one, instead of waiting for this one.
-                st->downloadWorkerRunning.store(false);
-                break;
-            }
-            st->currentDownloadIndex.store(0);
-            next = st->downloadQueue.front(); // copy
-            if (next.bundle.files.empty()) {
-                next.bundle = singleFileBundle(next.game);
-                st->downloadQueue.front().bundle = next.bundle;
-            }
-            // Prime UI fields for the next item.
-            uint64_t bundleSize = next.bundle.totalSize();
-            if (bundleSize == 0) {
-                bundleSize = next.game.sizeBytes;
-            }
-            st->currentDownloadTitle = next.bundle.title.empty() ? next.game.title : next.bundle.title;
-            st->currentDownloadSize.store(bundleSize);
-            st->currentDownloadedBytes.store(0);
-            st->currentDownloadFileCount.store(next.bundle.files.empty() ? 1 : next.bundle.files.size());
-            st->downloadQueue.front().state = QueueState::Downloading;
-            st->downloadQueueRevision++;
-        }
-        setDownloadFailureState(*st, false, "");
-        if (!downloadBundle(next.bundle, *st, cfg)) {
-            bool wasStopped = gCtx.stopRequested.load();
-            logLine(std::string("Download failed or stopped for ") + next.game.title +
-                    (wasStopped ? " (stop requested)" : ""));
-            if (wasStopped) {
-                setDownloadFailureState(*st, false, "");
-            } else {
-                ++failedItems;
-                std::string errCopy;
-                {
-                    std::lock_guard<std::mutex> lock(st->mutex);
-                    errCopy = st->lastDownloadError.empty() ? "Download failed" : st->lastDownloadError;
-                }
-                setDownloadFailureState(*st, true, errCopy);
-                lastFailure = errCopy;
-            }
-            bool queueChanged = false;
-            {
-                std::lock_guard<std::mutex> lock(st->mutex);
-                if (!st->downloadQueue.empty()) {
-                    if (wasStopped) {
-                        // Preserve interrupted item in active queue so restart/next run can resume.
-                        st->downloadQueue.front().state = QueueState::Resumable;
-                        st->downloadQueue.front().error = "Interrupted";
-                        st->downloadQueueRevision++;
-                        queueChanged = true;
-                    } else {
-                        st->downloadQueue.front().state = QueueState::Failed;
-                        st->downloadQueue.front().error = st->lastDownloadError;
-                        st->downloadHistory.push_back(st->downloadQueue.front());
-                        st->downloadQueue.erase(st->downloadQueue.begin());
-                        st->downloadQueueRevision++;
-                        st->downloadHistoryRevision++;
-                        queueChanged = true;
-                    }
-                }
-                recomputeTotals(*st);
-            }
-            if (queueChanged) {
-                std::string qerr;
-                if (!saveQueueState(*st, qerr) && !qerr.empty()) {
-                    logLine("Queue state save warning: " + qerr);
-                }
-            }
-            continue;
-        }
-        bool queueChanged = false;
-        {
-            std::lock_guard<std::mutex> lock(st->mutex);
-            if (!st->downloadQueue.empty()) {
-                st->downloadQueue.front().state = QueueState::Completed;
-                st->downloadHistory.push_back(st->downloadQueue.front());
-                st->downloadQueue.erase(st->downloadQueue.begin());
-                st->downloadQueueRevision++;
-                st->downloadHistoryRevision++;
-                queueChanged = true;
-            }
-            recomputeTotals(*st);
-        }
-        if (queueChanged) {
-            std::string qerr;
-            if (!saveQueueState(*st, qerr) && !qerr.empty()) {
-                logLine("Queue state save warning: " + qerr);
-            }
-        }
-    }
-    st->currentDownloadFileCount.store(0);
-    bool runFinished = false;
-    {
-        std::lock_guard<std::mutex> lock(st->mutex);
-        runFinished = st->downloadQueue.empty() && !gCtx.stopRequested.load();
-    }
-    if (runFinished && failedItems == 0) {
-        postWorkerEvent(*st, WorkerEvent{WorkerEventType::DownloadCompletion, false, ""});
-        logLine("All downloads complete.");
-    } else if (runFinished) {
-        // A later success must not hide an earlier failure. One failure keeps its own message.
-        const std::string summary =
-            failedItems == 1 ? lastFailure
-                             : std::to_string(failedItems) + " downloads failed; see Recent failures in the queue.";
-        setDownloadFailureState(*st, true, summary);
-        logLine("Downloads finished: " + summary);
-    }
-    logLine("Worker done.");
-}
-
-} // namespace
-
-void startDownloadWorker(Status& status, const Config& cfg) {
-    // If a previous worker finished but wasn't joined, clean it up now.
-    if (gCtx.worker.joinable()) {
-        if (status.downloadWorkerRunning.load()) {
-            // Still running; do not start another.
-            return;
-        }
-        gCtx.worker.join();
-    }
-    gCtx.stopRequested.store(false);
-    gCtx.status = &status;
-    gCtx.cfg = cfg;
-    // Mark running before the thread exists: the main loop reaps (joins) any worker whose flag
-    // is false, and joining one that has not started yet would block the UI for the whole queue.
-    status.downloadWorkerRunning.store(true);
-    gCtx.worker = std::thread(workerLoop);
-}
-
-void stopDownloadWorker() {
-    gCtx.stopRequested.store(true);
-    if (gCtx.worker.joinable()) {
-        gCtx.worker.join();
-    }
-    gCtx.status = nullptr;
-    gCtx.worker = std::thread(); // reset
-}
-
-void reapDownloadWorkerIfDone() {
-    if (gCtx.worker.joinable()) {
-        // Safe to join if the worker has finished (not running or stop requested).
-        if (!gCtx.status || !gCtx.status->downloadWorkerRunning.load()) {
-            gCtx.worker.join();
-            gCtx.status = nullptr;
-            gCtx.worker = std::thread();
-        }
-    }
+    clearDownloadInProgress(cfg, romIdentity);
+    logLine("Download complete: " + bundle.title + " (" + std::to_string(bundle.files.size()) + " file" +
+            (bundle.files.size() == 1 ? "" : "s") + ")");
+    return true;
 }
 
 } // namespace romm

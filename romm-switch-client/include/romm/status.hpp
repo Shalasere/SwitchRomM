@@ -12,32 +12,14 @@
 
 namespace romm {
 
-enum class QueueState { Pending, Downloading, Finalizing, Completed, Resumable, Failed, Cancelled };
 enum class RomFilter { All, Queued, Resumable, Failed, Completed, NotQueued };
 enum class RomSort { TitleAsc, TitleDesc, SizeDesc, SizeAsc };
-enum class WorkerEventType { DownloadFailureState, DownloadCompletion };
 
-struct QueueItem {
-    Game game;
-    DownloadBundle bundle;
-    QueueState state{QueueState::Pending};
-    std::string error;
-
-    QueueItem() = default;
-
-    QueueItem(const Game& g, QueueState s, const std::string& errStr = std::string())
-        : game(g), state(s), error(errStr) {}
-};
-
-struct WorkerEvent {
-    WorkerEventType type{WorkerEventType::DownloadFailureState};
-    bool failed{false};
-    std::string message;
-};
-
+// The UI's state: the current view, what was loaded from the server, selections, and the state
+// of the diagnostics and updater screens. Downloads live in DownloadManager.
 struct Status {
-    // Guards everything below that is not atomic. The UI thread and the download worker share
-    // this struct; the worker reports UI-facing changes through workerEvents.
+    // Guards everything below that is not atomic. The UI thread and the background jobs that
+    // publish into it (ROM fetches, the server probe) share this struct.
     mutable std::mutex mutex;
 
     // Current UI/view state
@@ -70,6 +52,7 @@ struct Status {
     int selectedRomIndex{0};
     int selectedQueueIndex{0};
     bool queueReorderActive{false}; // when true in QUEUE: D-pad reorders the selected item instead of moving cursor
+    std::string queuePickedId;      // the ROM picked up for reordering, followed by id as the queue shifts
     // Selected platform identity (used to keep UI and behavior correlated even if indices drift).
     std::string currentPlatformId;
     std::string currentPlatformSlug;
@@ -78,27 +61,8 @@ struct Status {
     View prevDiagnosticsView{View::PLATFORMS}; // where to return when leaving diagnostics
     View prevUpdaterView{View::PLATFORMS};     // where to return when leaving updater
 
-    // Download queue and progress
-    std::vector<QueueItem> downloadQueue;
-    std::vector<QueueItem> downloadHistory; // completed/failed items for UI display
-    uint64_t downloadQueueRevision{0};      // bump when queue contents or states change
-    uint64_t downloadHistoryRevision{0};    // bump when history changes
-    std::atomic<size_t> currentDownloadIndex{0};
-    std::atomic<size_t> currentDownloadFileCount{0};
-    std::atomic<uint64_t> currentDownloadSize{0};
-    std::atomic<uint64_t> currentDownloadedBytes{0};
-    std::atomic<uint64_t> totalDownloadBytes{0};
-    std::atomic<uint64_t> totalDownloadedBytes{0};
-    std::string currentDownloadTitle;
-    double lastSpeedMBps{0.0}; // last measured throughput in MB/s, updated by worker
-    std::atomic<bool> downloadWorkerRunning{false};
-    // The worker lost the connection and is waiting for Wi-Fi before retrying.
-    std::atomic<bool> waitingForNetwork{false};
     // Launched from the album or another applet, which leaves homebrew far less memory.
     bool appletMode{false};
-    std::atomic<bool> lastDownloadFailed{false};
-    std::string lastDownloadError;
-    bool downloadCompleted{false};
     bool burnInMode{false}; // burn-in prevention "black screen" overlay for DOWNLOADING
 
     // Network/IO busy indicator for UI throbber.
@@ -109,9 +73,6 @@ struct Status {
 
     std::string lastError;
     ErrorInfo lastErrorInfo{};
-
-    // Worker -> UI event channel for UI-facing status fields.
-    std::vector<WorkerEvent> workerEvents;
 
     // Diagnostics probe state.
     bool diagnosticsServerReachableKnown{false};
@@ -171,17 +132,16 @@ inline const char* romSortLabel(RomSort sort) {
     return "Title A-Z";
 }
 
-// Helper to run a callable while holding the status mutex, returning its result.
-// Keeps locking policy consistent across UI and worker paths.
-template <typename F>
-auto withStatusLock(Status& st, F&& fn) -> decltype(fn()) {
-    std::lock_guard<std::mutex> lock(st.mutex);
-    return fn();
+// The header's busy spinner, shown while `what` is loading. Caller holds status.mutex.
+inline void setNetBusyLocked(Status& status, const char* what, uint32_t nowMs) {
+    status.netBusy.store(true);
+    status.netBusySinceMs.store(nowMs);
+    status.netBusyWhat = what;
 }
 
-inline void postWorkerEvent(Status& st, WorkerEvent ev) {
-    std::lock_guard<std::mutex> lock(st.mutex);
-    st.workerEvents.push_back(std::move(ev));
+inline void clearNetBusyLocked(Status& status) {
+    status.netBusy.store(false);
+    status.netBusyWhat.clear();
 }
 
 } // namespace romm

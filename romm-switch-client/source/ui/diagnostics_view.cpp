@@ -72,7 +72,7 @@ void drawDiagnosticsView(const FrameContext& frame, ViewChrome& chrome) {
 
     out.title("Queue");
     out.line("Active: " + std::to_string(snap.queueCount) + "  History: " + std::to_string(snap.historyCount) +
-             "  Downloading: " + std::string(snap.downloadWorkerRunning ? "yes" : "no"));
+             "  Downloading: " + std::string(snap.download.running ? "yes" : "no"));
     out.endSection();
 
     out.title("Last Error");

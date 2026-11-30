@@ -1,7 +1,6 @@
 #include "romm/auth.hpp"
 #include "romm/speed_test.hpp"
 #include "romm/config.hpp"
-#include "romm/status.hpp"
 #include "romm/util.hpp"
 #include "romm/logger.hpp"
 #include "romm/http_common.hpp"
@@ -65,7 +64,7 @@ static bool measureSpeed(const std::string& url, const std::string& authorizatio
     return true;
 }
 
-bool runSpeedTest(const Config& cfg, Status& status, uint64_t testBytes, std::string& outError,
+bool runSpeedTest(const Config& cfg, uint64_t testBytes, double& mbpsOut, std::string& outError,
                   std::atomic<bool>* cancel) {
     outError.clear();
     if (cfg.speedTestUrl.empty()) {
@@ -73,15 +72,7 @@ bool runSpeedTest(const Config& cfg, Status& status, uint64_t testBytes, std::st
         return false;
     }
     const std::string auth = authorizationForUrl(cfg, cfg.speedTestUrl);
-    double mbps = 0.0;
-    if (!measureSpeed(cfg.speedTestUrl, auth, cfg.httpTimeoutSeconds, testBytes, mbps, outError, cancel)) {
-        return false;
-    }
-    {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        status.lastSpeedMBps = mbps;
-    }
-    return true;
+    return measureSpeed(cfg.speedTestUrl, auth, cfg.httpTimeoutSeconds, testBytes, mbpsOut, outError, cancel);
 }
 
 } // namespace romm

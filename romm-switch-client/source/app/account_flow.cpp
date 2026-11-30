@@ -56,7 +56,7 @@ void signOut(App& app) {
 
 void changeServer(App& app) {
     // Queued items belong to the current server's library.
-    if (!app.status.downloadQueue.empty()) {
+    if (!app.downloads.queueEmpty()) {
         app.account.showError("Clear the pending download queue before changing servers.");
         return;
     }
@@ -140,8 +140,7 @@ void handleAccountAction(App& app, Action action) {
 void openAccountView(App& app) {
     abandonLibraryRequests(app);
     abandonServerProbe(app);
-    app.status.netBusy = false;
-    app.status.netBusyWhat.clear();
+    clearNetBusyLocked(app.status);
     app.status.currentView = Status::View::ACCOUNT;
     app.viewChangedThisFrame = true;
 }

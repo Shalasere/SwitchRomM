@@ -10,7 +10,7 @@
 #include <string>
 
 // The download queue as the UI drives it: adding a ROM (after fetching its file list), moving
-// and removing queued items, starting the download worker, and saving the queue to the SD card.
+// and removing queued items, and starting downloads. The queue itself is the DownloadManager's.
 namespace romm {
 
 struct App;
@@ -43,23 +43,16 @@ void startEnrichWorker(QueueEnrichment& enrichment);
 void queueSelectedRom(App& app);
 void pollEnrichedRom(App& app);
 
-// Apply download worker events (failure state, completion) to the UI's status fields.
-void applyWorkerEvents(Status& status);
-
 // Y from any view: show the queue, remembering where to go back to.
 void openQueue(App& app);
 // D-pad on QUEUE: move the cursor, or the picked-up item while reordering.
 // Caller holds status.mutex.
-void moveQueueCursorLocked(Status& status, int delta);
+void moveQueueCursorLocked(App& app, int delta);
 // A on QUEUE: pick up the selected pending item to reorder it, or drop it.
 void toggleQueueReorder(App& app);
 // Minus on QUEUE while reordering: remove the picked-up item. Returns true if it was removed.
 bool removePickedUpQueueItem(App& app);
 // X on QUEUE: start downloading, or show the progress screen if already running.
 void startQueuedDownloads(App& app);
-
-// Re-estimate the total bytes still to download after the queue changed.
-void recomputeQueueTotals(Status& status);
-void persistQueueState(const Status& status);
 
 } // namespace romm

@@ -141,9 +141,12 @@ struct RomBrowser {
     // Revisions the visible list was last built from.
     uint64_t builtRomsAllRevision{0};
     uint64_t builtOptionsRevision{0};
-    uint64_t builtQueueRevision{0};
-    uint64_t builtHistoryRevision{0};
+    uint64_t builtDownloadsRevision{0};
 };
+
+// The background jobs (source/app/rom_fetch.cpp). They run off the UI thread and touch no App state.
+RomFetchResult runRomFetch(const RomFetchRequest& req);
+RemoteSearchResult runRemoteSearch(const RemoteSearchRequest& req);
 
 void startRomBrowserWorkers(RomBrowser& browser);
 void stopRomBrowserWorkers(RomBrowser& browser);
@@ -155,7 +158,6 @@ void pollPlatformList(App& app);
 // Open the highlighted platform: from cache when fresh, otherwise probe or fetch in the background.
 void openSelectedPlatform(App& app);
 void pollRomFetch(App& app);
-void pollRemoteSearch(App& app);
 
 // B on PLATFORMS while a ROM list is loading: drop the request and stay put.
 // Caller holds status.mutex.
@@ -165,7 +167,9 @@ void abandonLibraryRequests(App& app);
 // Drop all loaded and cached ROM lists (after a server or account change).
 void forgetLoadedRoms(App& app);
 
-// Minus on ROMS: edit the search text. Large platforms are searched on the server.
+// Search (source/app/rom_search.cpp). Minus on ROMS edits the search text; large platforms are
+// searched on the server, and pollRemoteSearch applies the results.
 void editRomSearch(App& app);
+void pollRemoteSearch(App& app);
 
 } // namespace romm

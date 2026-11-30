@@ -94,9 +94,9 @@ void exportDiagnosticsSummary(App& app) {
                         " ROMsAll=" + std::to_string(status.romsAll.size()));
         lines.push_back("ROMFilter=" + std::string(romFilterLabel(status.romFilter)) +
                         " Sort=" + std::string(romSortLabel(status.romSort)) + " Search=" + status.romSearchQuery);
-        lines.push_back("Queue=" + std::to_string(status.downloadQueue.size()) +
-                        " History=" + std::to_string(status.downloadHistory.size()) +
-                        " WorkerRunning=" + yesNo(status.downloadWorkerRunning.load()));
+        lines.push_back("Queue=" + std::to_string(app.downloads.queueSize()) +
+                        " History=" + std::to_string(app.downloads.historySize()) +
+                        " WorkerRunning=" + yesNo(app.downloads.running()));
         lines.push_back(std::string("ServerReachableKnown=") + yesNo(status.diagnosticsServerReachableKnown) +
                         " Reachable=" + yesNo(status.diagnosticsServerReachable) +
                         " ProbeInFlight=" + yesNo(status.diagnosticsProbeInFlight));

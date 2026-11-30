@@ -23,7 +23,7 @@ TEST_CXXFLAGS := -std=c++17 -Wall -Wextra -pthread $(CXXFLAGS)
 APP_SOURCES := api.cpp api_json.cpp account.cpp account_store.cpp pairing.cpp server_url.cpp planner.cpp \
                platform_prefs.cpp config.cpp filesystem.cpp manifest.cpp http_common.cpp http_headers.cpp \
                update.cpp self_update.cpp queue_store.cpp cover_loader.cpp download_storage.cpp \
-               download_transfer.cpp downloader.cpp speed_test.cpp text.cpp stb_image_impl.cpp
+               download_transfer.cpp file_download.cpp download_manager.cpp speed_test.cpp text.cpp stb_image_impl.cpp
 TEST_SOURCES := $(wildcard test_*.cpp) logger_stub.cpp
 
 TARGET := romm_tests
@@ -54,8 +54,9 @@ clean:
 HOST_FLAGS := -std=c++17 -Wall -Wextra -pthread -I../include $(CURL_CFLAGS)
 HOST_SOURCES := ../source/api.cpp ../source/api_json.cpp ../source/server_url.cpp ../source/planner.cpp \
                 ../source/platform_prefs.cpp ../source/filesystem.cpp ../source/manifest.cpp \
-                ../source/http_common.cpp ../source/http_headers.cpp ../source/downloader.cpp \
-                ../source/download_storage.cpp ../source/download_transfer.cpp ../source/queue_store.cpp \
+                ../source/http_common.cpp ../source/http_headers.cpp ../source/file_download.cpp \
+                ../source/download_storage.cpp ../source/download_transfer.cpp ../source/download_manager.cpp \
+                ../source/queue_store.cpp \
                 ../source/speed_test.cpp host_download.cpp logger_stub.cpp
 HOST_HEADERS := $(wildcard ../include/romm/*.hpp ../include/romm/*/*.hpp ../include/mini/*.hpp)
 host_download: $(HOST_SOURCES) $(HOST_HEADERS)

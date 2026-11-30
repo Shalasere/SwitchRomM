@@ -7,6 +7,7 @@
 #include "romm/app/rom_browser.hpp"
 #include "romm/app/updater_flow.hpp"
 #include "romm/config.hpp"
+#include "romm/download_manager.hpp"
 #include "romm/session.hpp"
 #include "romm/status.hpp"
 #include "romm/ui/render.hpp"
@@ -19,7 +20,7 @@ namespace romm {
 
 // Everything the main loop owns. Each area of the app keeps its own state in a member here and
 // its logic in a matching source/app/*.cpp file; those functions take the App so they can update
-// the shared Status, Config and account together, as the UI thread is their only caller.
+// the shared Status, Config, account and downloads together, as the UI thread is their only caller.
 struct App {
     // The UI thread's configuration. Pairing and server changes write it, then publish a copy
     // to `session`, which is what background jobs read.
@@ -27,6 +28,7 @@ struct App {
     SessionConfig session;
     AccountController account;
     Status status;
+    DownloadManager downloads;
     ui::RenderState render;
 
     RomBrowser browser;

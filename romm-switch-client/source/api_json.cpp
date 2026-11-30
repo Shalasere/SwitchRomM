@@ -13,10 +13,6 @@
 #include <iomanip>
 #include <sstream>
 
-#ifdef UNIT_TEST
-#include "romm/status.hpp"
-#endif
-
 namespace romm {
 
 namespace {
@@ -655,10 +651,7 @@ bool parseGamesTest(const std::string& body, const std::string& platformId, cons
 }
 
 bool parsePlatformsTest(const std::string& body, std::vector<Platform>& outPlatforms, std::string& err) {
-    Status st;
-    bool ok = parsePlatforms(body, st.platforms, err);
-    outPlatforms = st.platforms;
-    return ok;
+    return parsePlatforms(body, outPlatforms, err);
 }
 
 bool parseIdentifiersDigestTest(const std::string& body, std::string& outDigest, std::string& err) {
