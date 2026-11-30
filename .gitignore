@@ -27,3 +27,4 @@ romm-switch-client/tests/live_server
 **/auth.json.tmp
 romm-switch-client/tests/host_pairing
 **/auth.json.bak
+romm-switch-client/tests/host_save_sync

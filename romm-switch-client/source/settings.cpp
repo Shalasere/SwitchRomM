@@ -10,6 +10,20 @@ namespace {
 constexpr std::array<const char*, 4> kDownloadModes{"", "single_best", "bundle_best", "all_files"};
 constexpr std::array<int, 4> kBurnInMinutes{0, 1, 3, 10};
 constexpr std::array<const char*, 4> kLogLevels{"info", "debug", "warn", "error"};
+constexpr std::array<const char*, 4> kConflictRules{"ask", "newest", "server", "console"};
+
+std::string conflictRuleLabel(const std::string& rule) {
+    if (rule == "newest") {
+        return "Keep the newer";
+    }
+    if (rule == "server") {
+        return "Keep RomM's";
+    }
+    if (rule == "console") {
+        return "Keep the console's";
+    }
+    return "Ask";
+}
 
 // The next entry after `current` in `values` (wrapping), or the first if `current` is not listed.
 template <typename T, size_t N, typename V>
@@ -60,7 +74,17 @@ std::vector<SettingRow> settingRows(const Config& cfg) {
         {SettingId::SpeedTest, "Screen and logging", "Speed test at launch",
          cfg.speedTestUrl.empty() ? std::string("No URL set") : onOff(cfg.speedTestOnStart),
          "Needs speed_test_url in config.json. Takes effect at the next launch."},
+        {SettingId::SaveSync, "Save sync (experimental)", "Save sync", onOff(cfg.saveSync),
+         "RetroArch saves of downloaded games, synced with RomM when you ask (X on a game, or below). "
+         "Turning it on needs a new pairing for save access."},
     };
+    if (cfg.saveSync) {
+        rows.push_back({SettingId::SaveSyncConflict, "Save sync (experimental)", "When both saves changed",
+                        conflictRuleLabel(cfg.saveSyncConflict),
+                        "Keep the newer compares times, which the console may not keep accurately."});
+        rows.push_back({SettingId::SyncAllSaves, "Save sync (experimental)", "Sync all saves", "Press A",
+                        "Every downloaded game. Saves are backed up before they are replaced."});
+    }
     return rows;
 }
 
@@ -84,6 +108,14 @@ bool stepSetting(Config& cfg, SettingId id, int direction) {
         case SettingId::SpeedTest:
             cfg.speedTestOnStart = !cfg.speedTestOnStart;
             return true;
+        case SettingId::SaveSync:
+            cfg.saveSync = !cfg.saveSync;
+            return true;
+        case SettingId::SaveSyncConflict:
+            cfg.saveSyncConflict = stepThrough(kConflictRules, cfg.saveSyncConflict, direction);
+            return true;
+        case SettingId::SyncAllSaves:
+            return false;
         case SettingId::DownloadFolder:
             return false;
     }

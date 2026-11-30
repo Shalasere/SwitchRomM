@@ -50,6 +50,10 @@ struct ScreenSnapshot {
     int selectedQueueIndex{0};
     int selectedSettingIndex{0};
     std::string settingsMessage;
+    bool saveSyncInFlight{false};
+    std::vector<std::string> saveSyncLines;
+    std::optional<SaveConflictPrompt> saveSyncConflict;
+    int saveSyncChoice{0};
     std::string currentPlatformName;
     std::string romSearchQuery;
     RomFilter romFilter{RomFilter::All};
@@ -117,6 +121,7 @@ void drawUpdaterView(const FrameContext& frame, ViewChrome& chrome);
 void drawErrorView(const FrameContext& frame, ViewChrome& chrome);
 void drawAccountView(const FrameContext& frame, ViewChrome& chrome);
 void drawSettingsView(const FrameContext& frame, ViewChrome& chrome);
+void drawSaveSyncView(const FrameContext& frame, ViewChrome& chrome);
 
 // On-screen text naming the A or B button, with the two names exchanged when "Swap A and B" is on.
 std::string buttonText(const FrameContext& frame, const std::string& text);

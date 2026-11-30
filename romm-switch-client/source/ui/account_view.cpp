@@ -86,7 +86,10 @@ void drawAccountView(const FrameContext& frame, ViewChrome& chrome) {
         y += 38;
         drawText(renderer, kLeft, y, "X: Sign out on this Switch   L: Edit server URL", kAccountWhite);
         y += 50;
-        drawText(renderer, kLeft, y, "Pairing requests read-only library access.", kAccountMuted);
+        drawText(renderer, kLeft, y,
+                 account.saveAccess ? "Pairing requests library access and save access (save sync is on)."
+                                    : "Pairing requests read-only library access.",
+                 kAccountMuted);
     }
     const auto lines = wrapText(account.message, fullWidth);
     y = kMessageTop;

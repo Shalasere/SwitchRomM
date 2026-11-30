@@ -450,10 +450,9 @@ bool loadLocalManifests(const Config& cfg, const std::vector<QueueItem>& queue, 
         fs::path parent = entry.path().parent_path();
         // temp/<platform>/<rom>/<file>/... -> extract platform slug as first element after tempRoot
         std::string platSlug = "unknown";
-        fs::path rel;
-        std::error_code ec;
-        rel = fs::relative(parent, tempRoot, ec);
-        if (!ec && rel.has_parent_path()) {
+        // Lexical: fs::relative resolves real paths, which fails on the Switch's "sdmc:" paths.
+        const fs::path rel = parent.lexically_relative(tempRoot);
+        if (!rel.empty() && *rel.begin() != ".." && rel.has_parent_path()) {
             auto it = rel.begin();
             if (it != rel.end()) {
                 platSlug = it->string();

@@ -27,6 +27,7 @@ bool AccountController::restore(Config& cfg, std::string& err) {
                 cfg.password.clear();
             } else if (!record_.credential.accessToken.empty()) {
                 cfg.apiToken = record_.credential.accessToken;
+                cfg.deviceId = record_.credential.deviceId;
             }
         }
     }
@@ -85,7 +86,9 @@ bool AccountController::prepare(const std::string& server) {
 }
 
 void AccountController::submit(PairingRequest::Kind kind, const std::string& code) {
-    jobs_.submit({kind, generation_, serverUrl_, record_.credential.clientIdentifier, code, cancellation_});
+    PairingRequest request{kind, generation_, serverUrl_, record_.credential.clientIdentifier, code, cancellation_};
+    request.saveAccess = saveAccess_;
+    jobs_.submit(std::move(request));
     inFlight_ = true;
 }
 
@@ -143,7 +146,9 @@ void AccountController::tick(uint64_t now) {
                 case PairingResult::Kind::Initialized:
                     deviceCode_ = std::move(result->deviceCode);
                     view_.userCode = std::move(result->userCode);
-                    view_.verificationUrl = std::move(result->verificationUrl);
+                    // Show the link with the code in it: RomM's page opened without it says "no pairing
+                    // code provided" instead of asking for one.
+                    view_.verificationUrl = result->verificationUrlComplete;
                     view_.qrUrl = std::move(result->verificationUrlComplete);
                     intervalMs_ = result->interval * 1000;
                     expiresAtMs_ = now + result->expiresIn * 1000;
@@ -221,6 +226,7 @@ bool AccountController::forget(Config& cfg, std::string& err) {
     }
     record_ = std::move(next);
     cfg.apiToken.clear();
+    cfg.deviceId.clear();
     cfg.username.clear();
     cfg.password.clear();
     updated_.reset();
@@ -248,6 +254,7 @@ bool AccountController::selectServer(Config& cfg, const std::string& url, std::s
     record_ = std::move(next);
     cfg.serverUrl = server;
     cfg.apiToken.clear();
+    cfg.deviceId.clear();
     cfg.username.clear();
     cfg.password.clear();
     updated_.reset();

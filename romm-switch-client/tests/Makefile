@@ -4,6 +4,7 @@
 #   make && ./romm_tests        Catch2 unit tests against the app's own sources
 #   make integration            downloads against a local fixture server
 #   make integration-pairing    device pairing against a fixture server
+#   make integration-saves      save sync against a fixture server
 
 CXX ?= g++
 ifeq ($(shell which $(CXX) 2>/dev/null),)
@@ -24,12 +25,13 @@ APP_SOURCES := api.cpp api_json.cpp account.cpp account_store.cpp pairing.cpp se
                platform_prefs.cpp config.cpp filesystem.cpp manifest.cpp http_common.cpp http_headers.cpp \
                update.cpp self_update.cpp queue_store.cpp cover_loader.cpp download_storage.cpp \
                download_transfer.cpp file_download.cpp download_manager.cpp speed_test.cpp text.cpp stb_image_impl.cpp \
-               json.cpp rom_detail_json.cpp settings.cpp
+               json.cpp rom_detail_json.cpp settings.cpp \
+               save_sync.cpp save_files.cpp save_api.cpp save_sync_job.cpp
 TEST_SOURCES := $(wildcard test_*.cpp) logger_stub.cpp
 
 TARGET := romm_tests
 OBJDIR := build
-OBJS := $(APP_SOURCES:%.cpp=$(OBJDIR)/app/%.o) $(OBJDIR)/app/yyjson.o $(TEST_SOURCES:%.cpp=$(OBJDIR)/test/%.o)
+OBJS := $(APP_SOURCES:%.cpp=$(OBJDIR)/app/%.o) $(OBJDIR)/app/yyjson.o $(OBJDIR)/app/md5.o $(TEST_SOURCES:%.cpp=$(OBJDIR)/test/%.o)
 
 all: $(TARGET)
 
@@ -40,6 +42,11 @@ $(TARGET): $(OBJS)
 $(OBJDIR)/app/%.o: ../source/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(TEST_CPPFLAGS) $(TEST_CXXFLAGS) -MMD -MP -c $< -o $@
+
+# Vendored C (MD5), outside the C++ flags.
+$(OBJDIR)/app/md5.o: ../source/md5.c ../include/md5.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -I../include -c $< -o $@
 
 # yyjson is C; built once, outside the C++ flags.
 $(OBJDIR)/app/yyjson.o: ../source/yyjson.c ../include/yyjson.h
@@ -52,9 +59,9 @@ $(OBJDIR)/test/%.o: %.cpp
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all clean integration integration-pairing
+.PHONY: all clean integration integration-pairing integration-saves
 clean:
-	rm -rf $(OBJDIR) $(TARGET) host_download host_pairing live_server
+	rm -rf $(OBJDIR) $(TARGET) host_download host_pairing host_save_sync live_server
 
 # Real download path against the fixture server: no UNIT_TEST define.
 HOST_FLAGS := -std=c++17 -Wall -Wextra -pthread -I../include $(CURL_CFLAGS)
@@ -86,3 +93,12 @@ host_pairing: $(PAIRING_SOURCES) $(HOST_HEADERS) $(YYJSON_OBJ)
 
 integration-pairing: host_pairing
 	python3 integration_pairing.py ./host_pairing
+
+SAVE_SOURCES := ../source/save_sync_job.cpp ../source/save_sync.cpp ../source/save_files.cpp ../source/save_api.cpp \
+                ../source/json.cpp ../source/http_common.cpp ../source/http_headers.cpp ../source/server_url.cpp ../source/filesystem.cpp \
+                host_save_sync.cpp logger_stub.cpp
+host_save_sync: $(SAVE_SOURCES) $(HOST_HEADERS) $(YYJSON_OBJ) $(OBJDIR)/app/md5.o
+	$(CXX) $(HOST_FLAGS) -o $@ $(SAVE_SOURCES) $(YYJSON_OBJ) $(OBJDIR)/app/md5.o $(CURL_LIBS)
+
+integration-saves: host_save_sync
+	python3 integration_save_sync.py ./host_save_sync

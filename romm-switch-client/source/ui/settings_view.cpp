@@ -10,8 +10,8 @@ namespace {
 
 constexpr int kLeft = 64;
 constexpr int kValueColumn = 560;
-constexpr int kRowHeight = 34;
-constexpr int kGroupGap = 18;
+constexpr int kRowHeight = 30;
+constexpr int kGroupGap = 12;
 constexpr SDL_Color kGroupColor{150, 200, 255, 255};
 constexpr SDL_Color kValueColor{255, 230, 150, 255};
 
@@ -44,7 +44,8 @@ void drawSettingsView(const FrameContext& frame, ViewChrome& chrome) {
     }
 
     // What the selected setting does, and what happened to the last change.
-    const int noteTop = kScreenHeight - kFooterHeight - 90;
+    // Below the last row; with every row shown that still leaves room above the footer.
+    const int noteTop = std::max(y + 8, kScreenHeight - kFooterHeight - 90);
     const auto note = wrapText(rows[static_cast<size_t>(selected)].note, kScreenWidth - 2 * kLeft);
     for (size_t i = 0; i < note.size() && i < 2; ++i) {
         drawText(renderer, kLeft, noteTop + static_cast<int>(i) * 24, note[i], kHintColor);

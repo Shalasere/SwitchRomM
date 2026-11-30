@@ -12,6 +12,13 @@ public:
     explicit AccountController(std::string path = kAccountPath, PairingTransport transport = httpRequestBuffered);
     ~AccountController();
     bool restore(Config& config, std::string& err);
+
+    // Ask for save-sync permissions in later pairings (the Settings screen's save sync switch).
+    void setSaveAccess(bool wanted) {
+        saveAccess_ = wanted;
+        view_.saveAccess = wanted;
+    }
+
     void begin(const std::string& serverUrl, uint64_t nowMs);
     void exchange(const std::string& serverUrl, const std::string& code, uint64_t nowMs);
     void tick(uint64_t nowMs);
@@ -41,6 +48,7 @@ public:
     std::optional<DeviceCredential> takeCredential();
 
 private:
+    bool saveAccess_{false};
     bool prepare(const std::string& serverUrl);
     void submit(PairingRequest::Kind kind, const std::string& code);
     void persistCredential();

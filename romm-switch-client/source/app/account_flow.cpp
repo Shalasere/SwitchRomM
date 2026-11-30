@@ -86,6 +86,7 @@ void useNewCredential(App& app, const DeviceCredential& credential) {
     Config& config = app.config;
     config.serverUrl = credential.serverUrl;
     config.apiToken = credential.accessToken;
+    config.deviceId = credential.deviceId;
     config.username.clear();
     config.password.clear();
     app.session.replace(config);

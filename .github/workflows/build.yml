@@ -19,6 +19,7 @@ jobs:
         working-directory: romm-switch-client/tests
       - run: make -C romm-switch-client/tests integration
       - run: make -C romm-switch-client/tests integration-pairing
+      - run: make -C romm-switch-client/tests integration-saves
   switch:
     runs-on: ubuntu-latest
     container:

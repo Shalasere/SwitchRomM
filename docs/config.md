@@ -19,6 +19,7 @@ These are also on the Settings screen (ZR on the platform list), which writes th
 - `download_mode` (blank): which of a ROM's files to download. Blank follows `platform_prefs.json`; `single_best` (one best file), `bundle_best` (every file the game needs together, such as all discs and the `.m3u`) or `all_files` apply to every platform.
 - `burn_in_minutes` (`3`): while downloading, blank the screen after this many minutes without input; `0` never does. 0–60.
 - `speed_test_on_start` (`true`): run the speed test at launch when `speed_test_url` is set.
+- Save sync (experimental, off by default): `save_sync`, `save_sync_conflict`, `retroarch_saves_dir`, `save_versions_kept`. See [saves.md](saves.md).
 
 ## Schema version and older files
 - `schema_version`: the current version is `1`. A file without it is read as version `0`, which accepts older key names: upper-case `.env`-style keys (`SERVER_URL`), camel case (`serverUrl`), and `platform_id`, `download_path`, `timeout_seconds` and `fat32_split`.

@@ -5,6 +5,7 @@
 #include "romm/app/download_queue.hpp"
 #include "romm/app/input_router.hpp"
 #include "romm/app/rom_browser.hpp"
+#include "romm/app/save_sync_flow.hpp"
 #include "romm/app/updater_flow.hpp"
 #include "romm/config.hpp"
 #include "romm/download_manager.hpp"
@@ -35,6 +36,7 @@ struct App {
     QueueEnrichment enrichment;
     ServerProbeWorker serverProbe;
     Updater updater;
+    SaveSyncWorker saveSync;
     HeldScroll heldScroll;
     std::thread speedTest;                 // optional startup throughput test; joined at shutdown
     std::atomic<bool> shuttingDown{false}; // cancels in-flight work that would delay exit

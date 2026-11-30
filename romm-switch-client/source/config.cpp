@@ -347,6 +347,22 @@ static bool parseJsonObject(json::Value obj, Config& outCfg, std::string& outErr
     if (auto speedTest = obj["speed_test_on_start"].boolean()) {
         outCfg.speedTestOnStart = *speedTest;
     }
+    if (auto saveSync = obj["save_sync"].boolean()) {
+        outCfg.saveSync = *saveSync;
+    }
+    if (auto rule = obj["save_sync_conflict"].string()) {
+        if (*rule == "ask" || *rule == "newest" || *rule == "server" || *rule == "console") {
+            outCfg.saveSyncConflict = *rule;
+        } else {
+            logWarn("Ignoring unknown save_sync_conflict \"" + *rule + "\"");
+        }
+    }
+    getStr("retroarch_saves_dir", outCfg.retroarchSavesDir);
+    if (auto kept = obj["save_versions_kept"].integer()) {
+        if (*kept >= 1 && *kept <= 50) {
+            outCfg.saveVersionsKept = static_cast<int>(*kept);
+        }
+    }
     return true;
 }
 
@@ -501,7 +517,9 @@ bool saveSettings(const Config& cfg, std::string& outError, const std::string& j
         .set("download_mode", cfg.downloadMode)
         .set("burn_in_minutes", cfg.burnInMinutes)
         .set("log_level", cfg.logLevel)
-        .set("speed_test_on_start", cfg.speedTestOnStart);
+        .set("speed_test_on_start", cfg.speedTestOnStart)
+        .set("save_sync", cfg.saveSync)
+        .set("save_sync_conflict", cfg.saveSyncConflict);
     if (!replaceFile(jsonPath, b.write(root, true) + "\n")) {
         outError = "Could not write " + jsonPath;
         return false;

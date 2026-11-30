@@ -54,13 +54,25 @@ void changeSelected(App& app, int direction) {
         editDownloadFolder(app);
         return;
     }
+    if (row.id == SettingId::SyncAllSaves) {
+        if (direction > 0) {
+            syncAllSaves(app);
+        }
+        return;
+    }
     if (row.id == SettingId::SpeedTest && app.config.speedTestUrl.empty()) {
         app.status.settingsMessage = "Set speed_test_url in config.json to use the speed test.";
         return;
     }
     Config next = app.config;
-    if (stepSetting(next, row.id, direction)) {
-        commitSettings(app, std::move(next), row.label);
+    if (!stepSetting(next, row.id, direction)) {
+        return;
+    }
+    const bool turnedOnSaveSync = row.id == SettingId::SaveSync && next.saveSync;
+    app.account.setSaveAccess(next.saveSync);
+    commitSettings(app, std::move(next), row.label);
+    if (turnedOnSaveSync) {
+        app.status.settingsMessage += " Pair again (Minus, then A) so RomM grants save access.";
     }
 }
 
