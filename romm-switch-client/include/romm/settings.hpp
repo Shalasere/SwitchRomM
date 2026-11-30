@@ -10,7 +10,18 @@
 
 namespace romm {
 
-enum class SettingId { SwapAB, Fat32Split, DownloadFolder, DownloadMode, BurnInDelay, LogLevel, SpeedTest };
+enum class SettingId {
+    SwapAB,
+    Fat32Split,
+    DownloadFolder,
+    DownloadMode,
+    BurnInDelay,
+    LogLevel,
+    SpeedTest,
+    SaveSync,
+    SaveSyncConflict,
+    SyncAllSaves,
+};
 
 struct SettingRow {
     SettingId id;
@@ -22,8 +33,8 @@ struct SettingRow {
 
 std::vector<SettingRow> settingRows(const Config& cfg);
 
-// Move a setting to its next (+1) or previous (-1) value. False for the download folder, which is
-// typed in instead.
+// Move a setting to its next (+1) or previous (-1) value. False for the download folder (typed in)
+// and "Sync all saves" (an action, not a value).
 bool stepSetting(Config& cfg, SettingId id, int direction);
 
 // "One best file" and so on, for a download_mode value ("" is "Per platform").

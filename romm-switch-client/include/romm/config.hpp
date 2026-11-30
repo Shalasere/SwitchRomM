@@ -38,6 +38,16 @@ struct Config {
     std::string downloadMode;    // "" follows platform_prefs.json; else single_best, bundle_best or all_files
     int burnInMinutes{3};        // idle minutes before the burn-in screen while downloading; 0 = never
     bool speedTestOnStart{true}; // run the speed test at launch when speed_test_url is set
+
+    // Save sync (experimental, off by default).
+    bool saveSync{false};
+    std::string saveSyncConflict{"ask"}; // ask | newest | server | console
+    std::string retroarchSavesDir;       // "" reads sdmc:/retroarch/retroarch.cfg
+    int saveVersionsKept{10};            // RomM keeps this many uploads of each save
+
+    // The paired device's id (from auth.json, not config.json); sent with save requests so RomM can
+    // tell this console's syncs apart.
+    std::string deviceId;
 };
 
 // Write the Settings screen's values into config.json, keeping every other key the file has.

@@ -84,6 +84,7 @@ cd romm-switch-client/tests
 make && ./romm_tests          # Catch2 unit tests
 make integration              # downloads against a local fixture server
 make integration-pairing      # device pairing against a fixture server
+make integration-saves        # save sync against a fixture server
 ```
 
 CI runs these, a `clang-format` check (`tools/format.sh --check`, clang-format 23.1.5) and a pinned devkitPro build on every push.

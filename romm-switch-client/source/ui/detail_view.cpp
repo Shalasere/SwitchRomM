@@ -35,7 +35,8 @@ void drawCover(const FrameContext& frame, const Game& game, const SDL_Rect& cove
 void drawDetailView(const FrameContext& frame, ViewChrome& chrome) {
     SDL_Renderer* renderer = frame.renderer;
     chrome.header = "DETAIL";
-    chrome.controls = "A=queue+open B=back Y=queue Plus=exit";
+    chrome.controls = frame.config.saveSync ? "A=queue+open X=sync save B=back Y=queue Plus=exit"
+                                            : "A=queue+open B=back Y=queue Plus=exit";
     if (frame.snap.romsVisible.empty()) {
         drawText(renderer, 80, 120, "No ROM selected.", kWhite);
         return;

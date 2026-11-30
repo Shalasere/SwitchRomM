@@ -156,6 +156,12 @@ bool onDetailAction(App& app, Action action) {
         case Action::Select:
             queueSelectedRom(app);
             return true;
+        case Action::StartDownload:
+            if (!app.config.saveSync) {
+                return false;
+            }
+            syncSelectedRomSave(app);
+            return true;
         case Action::Back: {
             app.status.currentView = Status::View::ROMS;
             app.render.traceNextFrames(kTraceFramesAfterNavigation);
@@ -320,6 +326,8 @@ bool onViewAction(App& app, Status::View view, Action action) {
             return true;
         case Status::View::SETTINGS:
             return onSettingsAction(app, action);
+        case Status::View::SAVE_SYNC:
+            return onSaveSyncAction(app, action);
     }
     return false;
 }

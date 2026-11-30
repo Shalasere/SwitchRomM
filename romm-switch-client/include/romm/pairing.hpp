@@ -12,6 +12,7 @@ struct PairingRequest {
     uint64_t generation{0};
     std::string serverUrl, clientIdentifier, code;
     std::shared_ptr<std::atomic<bool>> cancelled;
+    bool saveAccess{false}; // also ask for the permissions save sync needs
 };
 
 struct PairingResult {

@@ -50,6 +50,7 @@ ViewPalette paletteFor(Status::View view, bool burnInMode) {
             return {{30, 70, 40, 255}, {40, 120, 70, 255}};
         case Status::View::UPDATER:
         case Status::View::SETTINGS:
+        case Status::View::SAVE_SYNC:
             return {{16, 20, 70, 255}, {50, 70, 170, 255}};
     }
     return {{0, 0, 0, 255}, {40, 80, 140, 255}};
@@ -100,6 +101,10 @@ ScreenSnapshot captureSnapshot(const Status& status) {
     snap.selectedQueueIndex = status.selectedQueueIndex;
     snap.selectedSettingIndex = status.selectedSettingIndex;
     snap.settingsMessage = status.settingsMessage;
+    snap.saveSyncInFlight = status.saveSyncInFlight;
+    snap.saveSyncLines = status.saveSyncLines;
+    snap.saveSyncConflict = status.saveSyncConflict;
+    snap.saveSyncChoice = status.saveSyncChoice;
     snap.currentPlatformName = status.currentPlatformName;
     snap.romSearchQuery = status.romSearchQuery;
     snap.romFilter = status.romFilter;
@@ -275,6 +280,9 @@ void drawViewBody(const FrameContext& frame, ViewChrome& chrome) {
         case Status::View::SETTINGS:
             drawSettingsView(frame, chrome);
             break;
+        case Status::View::SAVE_SYNC:
+            drawSaveSyncView(frame, chrome);
+            break;
     }
 }
 
@@ -344,6 +352,8 @@ const char* viewName(Status::View view) {
             return "ACCOUNT";
         case Status::View::SETTINGS:
             return "SETTINGS";
+        case Status::View::SAVE_SYNC:
+            return "SAVE_SYNC";
     }
     return "UNKNOWN";
 }

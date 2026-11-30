@@ -18,6 +18,9 @@ constexpr const char* kUpdatePendingPath = ROMM_APP_DATA_DIR "/update_pending.tx
 constexpr const char* kPlatformPrefsPathSd = ROMM_APP_DATA_DIR "/platform_prefs.json";
 constexpr const char* kLogPath = ROMM_APP_DATA_DIR "/log.txt";
 constexpr const char* kDefaultUpdateDir = ROMM_APP_DATA_DIR "/app_update";
+constexpr const char* kSaveSyncStatePath = ROMM_APP_DATA_DIR "/save_sync.json";
+constexpr const char* kSaveBackupsDir = ROMM_APP_DATA_DIR "/save_backups";
+constexpr const char* kRetroArchConfigPath = "sdmc:/retroarch/retroarch.cfg";
 
 #undef ROMM_APP_DATA_DIR
 

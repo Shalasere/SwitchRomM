@@ -41,6 +41,10 @@ PairingResult requestPairing(const PairingRequest& req, const PairingTransport& 
         json::Builder b;
         json::Node scopes = b.array();
         scopes.push("platforms.read").push("roms.read");
+        if (req.saveAccess) {
+            // Save sync reads and writes saves, and names this device so RomM tracks what it last synced.
+            scopes.push("assets.read").push("assets.write").push("devices.read").push("devices.write");
+        }
         json::Node body = b.object();
         body.set("client_device_identifier", req.clientIdentifier)
             .set("name", "SwitchRomM")

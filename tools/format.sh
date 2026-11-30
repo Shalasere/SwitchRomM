@@ -8,5 +8,5 @@ MODE="-i"
 [ "${1:-}" = "--check" ] && MODE="--dry-run --Werror"
 find romm-switch-client/source romm-switch-client/include romm-switch-client/tests \
     -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) \
-    ! -name 'stb_image*.h' ! -name 'qrcodegen.*' ! -name 'yyjson.*' ! -name 'catch.hpp' -print0 |
+    ! -name 'stb_image*.h' ! -name 'qrcodegen.*' ! -name 'yyjson.*' ! -name 'md5.*' ! -name 'catch.hpp' -print0 |
     xargs -0 "$CF" $MODE

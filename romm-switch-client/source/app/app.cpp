@@ -49,6 +49,7 @@ void startBackgroundWorkers(App& app) {
     startEnrichWorker(app.enrichment);
     startDiagnosticsWorker(app.serverProbe);
     startUpdaterWorkers(app.updater);
+    startSaveSyncWorker(app.saveSync);
 }
 
 void loadConfiguration(App& app) {
@@ -57,6 +58,7 @@ void loadConfiguration(App& app) {
     const bool configReady = loadConfig(app.config, configError, &configErrorInfo);
     std::string accountError;
     app.account.restore(app.config, accountError);
+    app.account.setSaveAccess(app.config.saveSync);
     app.session.replace(app.config);
 
     Status& status = app.status;
@@ -108,6 +110,7 @@ void pollBackgroundJobs(App& app) {
     pollRemoteSearch(app);
     pollServerProbe(app);
     pollUpdater(app);
+    pollSaveSync(app);
     refreshVisibleRomsIfStale(app);
     pollEnrichedRom(app);
 }
@@ -168,6 +171,7 @@ void stopApp(App& app) {
     app.serverProbe.stop();
     // The updater's HTTP requests must finish before the network services stop.
     stopUpdaterWorkers(app.updater);
+    app.saveSync.jobs.stop();
 }
 
 } // namespace romm
