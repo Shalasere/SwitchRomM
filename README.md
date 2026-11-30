@@ -1,8 +1,14 @@
 # SwitchRomM
 
-A Nintendo Switch homebrew client for [RomM](https://github.com/rommapp/romm), the self-hosted ROM library manager. Browse your RomM library on the console, queue games, and download them to the SD card with resume, multi-disc bundles and FAT32-safe splitting.
+A Nintendo Switch homebrew client for [RomM](https://github.com/rommapp/romm), the self-hosted ROM library manager. Browse your RomM library on the console and download games straight to the SD card.
 
-The app lives in `romm-switch-client/` (C++17, libnx, SDL2, libcurl). It is licensed under the [GNU GPL v3](LICENSE).
+- **Browse:** platforms, ROM lists with covers, search (on the server for large platforms), filters and sorting, and badges showing what is queued, downloaded, resumable or failed.
+- **Download:** a queue you can reorder; downloads resume after a stop, a lost connection or a restart; multi-file games (every disc plus its `.cue`/`.m3u`) come down together; files over 4 GB are split for FAT32 so DBI can install them.
+- **Pair:** approve the console from RomM's web page (scan the QR code) or enter a token pairing code. Only read access to your library is requested.
+- **Update:** the in-app updater installs new releases after checking GitHub's SHA-256.
+- **Settings** on the console, including swapping A and B.
+
+Titles in any script the console's own fonts cover (accented Latin, Japanese, Chinese, Korean) display as they are. The app is written in C++17 with libnx, SDL2 and libcurl, lives in `romm-switch-client/`, and is licensed under the [GNU GPL v3](LICENSE).
 
 ## Install on a Switch
 
@@ -41,9 +47,14 @@ Older releases also read a `.env` file. The first launch of 0.3.5 folds it into 
 | Minus | Search (ROM list); account (platform list) |
 | R | Diagnostics (platform list); burn-in screen (downloading) |
 | L | Updater (platform list) |
+| ZR | Settings (platform list) |
 | Plus | Quit |
 
-More in [docs/controls.md](docs/controls.md).
+Settings can swap A and B; the on-screen hints follow. More in [docs/controls.md](docs/controls.md).
+
+### Settings
+
+ZR on the platform list opens Settings: swap A and B, split files over 4 GB (turn off on exFAT cards), the download folder, which of a ROM's files to download, the burn-in screen delay, the log level, and the startup speed test. Changes apply at once (the download folder after a restart) and are saved to `config.json`.
 
 ## Build
 
@@ -96,6 +107,10 @@ Bump `APP_VERSION` in `romm-switch-client/Makefile`, commit, then push a matchin
 - `make run` fails: install `switch-tools` (`nxlink`), open hbmenu's netloader (Y) and check the Switch is on the same network.
 - Nothing in the log: check `log_level` in `config.json` and that `sdmc:/config/romm_switch_client/` is writable. The log is `log.txt` there.
 - A file fails with HTTP 404: RomM could not find it on disk; rescan the library in RomM.
+
+## AI disclosure
+
+This project is developed with AI assistance. Since November 2026 most of the code, tests and documentation have been written with Claude (Anthropic's AI model) under the maintainer's direction: the maintainer decides what to build, reviews the changes, and tests releases on real Switch hardware. Commits written this way carry a `Co-Authored-By: Claude` trailer, so `git log --grep "Co-Authored-By: Claude"` lists them. Review contributions and reports with that in mind, and please report anything that looks wrong.
 
 ## Credits
 

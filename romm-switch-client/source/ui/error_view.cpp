@@ -43,7 +43,7 @@ void drawErrorView(const FrameContext& frame, ViewChrome& chrome) {
 
     const int hintY = panel.y + panel.h - 78;
     drawText(renderer, x, hintY, std::string("Check log: ") + kLogPath, kWhite);
-    drawText(renderer, x, hintY + 26, "Press B or Plus to exit.", kWhite);
+    drawText(renderer, x, hintY + 26, buttonText(frame, "Press B or Plus to exit."), kWhite);
 }
 
 } // namespace romm::ui

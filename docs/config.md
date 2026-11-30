@@ -14,6 +14,12 @@ Settings live in one file, `sdmc:/config/romm_switch_client/config.json`. Pairin
 - `speed_test_url` (blank): Optional URL to fetch ~40MB (Range) for a quick throughput estimate. If set, runs once at startup; if blank, only in-download speeds are shown.
 - `platform_prefs_mode` (`auto`), `platform_prefs_sd`, `platform_prefs_romfs`: where per-platform download rules are read from.
 
+These are also on the Settings screen (ZR on the platform list), which writes them back into `config.json` and keeps every other key. Saving rewrites the file, so comments in it are not kept.
+- `swap_ab` (`false`): B confirms and A goes back; on-screen hints follow.
+- `download_mode` (blank): which of a ROM's files to download. Blank follows `platform_prefs.json`; `single_best` (one best file), `bundle_best` (every file the game needs together, such as all discs and the `.m3u`) or `all_files` apply to every platform.
+- `burn_in_minutes` (`3`): while downloading, blank the screen after this many minutes without input; `0` never does. 0–60.
+- `speed_test_on_start` (`true`): run the speed test at launch when `speed_test_url` is set.
+
 ## Schema version and older files
 - `schema_version`: the current version is `1`. A file without it is read as version `0`, which accepts older key names: upper-case `.env`-style keys (`SERVER_URL`), camel case (`serverUrl`), and `platform_id`, `download_path`, `timeout_seconds` and `fat32_split`.
 - Releases before 0.3.5 also read `sdmc:/config/romm_switch_client/.env`. On the first launch of 0.3.5 its keys are folded into `config.json`, with `config.json` winning where both set a key as before; the previous `config.json` is kept as `config.json.bak` and the `.env` is renamed `.env.migrated`. If `config.json` cannot be read or written, nothing is changed and both files are read the old way.

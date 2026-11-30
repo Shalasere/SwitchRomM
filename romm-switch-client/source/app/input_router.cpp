@@ -2,6 +2,7 @@
 
 #include "romm/app/account_flow.hpp"
 #include "romm/app/app.hpp"
+#include "romm/app/settings_flow.hpp"
 #include "romm/logger.hpp"
 
 #include <algorithm>
@@ -39,6 +40,9 @@ void moveSelection(App& app, int delta) {
         case Status::View::QUEUE:
             moveQueueCursor(app, delta);
             break;
+        case Status::View::SETTINGS:
+            moveSettingsCursor(app, delta);
+            break;
         default:
             break;
     }
@@ -69,6 +73,9 @@ bool onPlatformsAction(App& app, Action action) {
     switch (action) {
         case Action::Select:
             openSelectedPlatform(app);
+            return true;
+        case Action::OpenSettings:
+            openSettings(app);
             return true;
         case Action::OpenSearch:
             if (!app.downloads.running()) {
@@ -311,6 +318,8 @@ bool onViewAction(App& app, Status::View view, Action action) {
         case Status::View::ACCOUNT:
             handleAccountAction(app, action);
             return true;
+        case Status::View::SETTINGS:
+            return onSettingsAction(app, action);
     }
     return false;
 }
@@ -339,7 +348,7 @@ bool wakeFromIdleBurnIn(App& app) {
 void handlePendingInput(App& app) {
     SDL_Event event;
     while (!app.viewChangedThisFrame && SDL_PollEvent(&event)) {
-        const Action action = translateEvent(event);
+        const Action action = translateEvent(event, app.config.swapAB);
         if (action == Action::None) {
             continue;
         }

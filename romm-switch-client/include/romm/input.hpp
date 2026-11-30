@@ -14,12 +14,14 @@ enum class Action {
     OpenSearch,
     OpenDiagnostics,
     OpenUpdater,
+    OpenSettings,
     OpenQueue,
     Back,
     StartDownload,
     Quit
 };
 
-Action translateEvent(const SDL_Event& e);
+// `swapAB`: the Settings screen's "Swap A and B" (B confirms, A goes back).
+Action translateEvent(const SDL_Event& e, bool swapAB = false);
 
 } // namespace romm

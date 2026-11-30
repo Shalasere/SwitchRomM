@@ -33,6 +33,7 @@ struct DownloadBundle {
 
 // Which of the ROM's files to download, by the platform's rules: one best file, a bundle (every
 // disc plus its playlist, say) or all files. Only files of the "game" category are considered.
-DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs);
+// A non-empty `modeOverride` (the Settings screen's "Files to download") replaces every platform's mode.
+DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs, const std::string& modeOverride = "");
 
 } // namespace romm

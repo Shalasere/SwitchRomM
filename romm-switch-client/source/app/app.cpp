@@ -15,10 +15,9 @@ namespace {
 
 constexpr uint64_t kSpeedTestBytes = 40ULL * 1024ULL * 1024ULL;
 constexpr int kEarlyFramesLogged = 5;
-constexpr uint64_t kIdleBeforeBurnInMs = 3ULL * 60ULL * 1000ULL;
 
 void startSpeedTest(App& app) {
-    if (app.config.speedTestUrl.empty()) {
+    if (app.config.speedTestUrl.empty() || !app.config.speedTestOnStart) {
         return;
     }
     app.downloads.setSpeedTestState(SpeedTestState::Running);
@@ -122,7 +121,9 @@ void keepAwakeWhileDownloading(App& app) {
 }
 
 void startBurnInWhenIdle(App& app) {
-    if (app.nowMs - app.lastInputMs < kIdleBeforeBurnInMs) {
+    // The Settings screen's "Burn-in screen after": 0 minutes means never.
+    const uint64_t idleMs = static_cast<uint64_t>(app.config.burnInMinutes) * 60ULL * 1000ULL;
+    if (idleMs == 0 || app.nowMs - app.lastInputMs < idleMs) {
         return;
     }
     if (app.status.currentView == Status::View::DOWNLOADING && !app.status.burnInMode) {

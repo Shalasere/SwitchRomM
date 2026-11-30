@@ -28,7 +28,8 @@ struct Status {
         DOWNLOADING,
         DIAGNOSTICS,
         UPDATER,
-        ACCOUNT
+        ACCOUNT,
+        SETTINGS
     } currentView{View::PLATFORMS};
 
     // Data loaded from API
@@ -56,6 +57,9 @@ struct Status {
     View prevQueueView{View::ROMS};            // where to return when leaving queue
     View prevDiagnosticsView{View::PLATFORMS}; // where to return when leaving diagnostics
     View prevUpdaterView{View::PLATFORMS};     // where to return when leaving updater
+    View prevSettingsView{View::PLATFORMS};    // where to return when leaving settings
+    int selectedSettingIndex{0};
+    std::string settingsMessage; // the result of the last change (saved, or why not)
 
     // Launched from the album or another applet, which leaves homebrew far less memory.
     bool appletMode{false};

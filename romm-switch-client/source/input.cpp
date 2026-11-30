@@ -3,11 +3,25 @@
 
 namespace romm {
 
-Action translateEvent(const SDL_Event& e) {
+Action translateEvent(const SDL_Event& e, bool swapAB) {
     if (e.type == SDL_QUIT) {
         return Action::Quit;
     }
     // Use SDL controller events (Nintendo layout) and ignore raw joystick duplicates.
+    // ZR is an analog trigger in SDL: act once when it is pressed past halfway, not while it is held.
+    if (e.type == SDL_CONTROLLERAXISMOTION && e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+        static bool zrDown = false;
+        constexpr Sint16 kPressed = 16000;
+        constexpr Sint16 kReleased = 8000;
+        if (!zrDown && e.caxis.value > kPressed) {
+            zrDown = true;
+            return Action::OpenSettings;
+        }
+        if (zrDown && e.caxis.value < kReleased) {
+            zrDown = false;
+        }
+        return Action::None;
+    }
     if (e.type == SDL_JOYBUTTONDOWN) {
         romm::logDebug("Ignoring SDL_JOYBUTTONDOWN code=" + std::to_string(e.jbutton.button), "INPUT");
         return Action::None;
@@ -21,6 +35,8 @@ Action translateEvent(const SDL_Event& e) {
     // - Minus      -> search
     // - R          -> diagnostics
     // - L          -> updater
+    // - ZR         -> settings
+    // With "Swap A and B" on, A goes back and B confirms.
     //
     // SDL positional codes (with SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS=0):
     // - A = bottom (B on Nintendo)
@@ -55,10 +71,10 @@ Action translateEvent(const SDL_Event& e) {
                 break;
             // Map based on SDL positional codes so on-screen Nintendo labels match physical buttons.
             case SDL_CONTROLLER_BUTTON_A:
-                act = Action::Back;
+                act = swapAB ? Action::Select : Action::Back;
                 break; // bottom (B) -> back
             case SDL_CONTROLLER_BUTTON_B:
-                act = Action::Select;
+                act = swapAB ? Action::Back : Action::Select;
                 break; // right (A) -> select/confirm
             case SDL_CONTROLLER_BUTTON_X:
                 act = Action::OpenQueue;

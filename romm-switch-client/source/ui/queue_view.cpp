@@ -53,9 +53,13 @@ std::string queueControls(const ScreenSnapshot& snap) {
 }
 
 // With nothing queued, say why and list the last few failures so they are not lost.
-void drawEmptyQueueMessage(SDL_Renderer* renderer, const ScreenSnapshot& snap) {
+void drawEmptyQueueMessage(const FrameContext& frame) {
+    SDL_Renderer* renderer = frame.renderer;
+    const ScreenSnapshot& snap = frame.snap;
     drawText(renderer, 64, 120,
-             snap.download.completed ? "All downloads complete." : "Queue empty. Press A in detail to add.", kWhite);
+             snap.download.completed ? "All downloads complete."
+                                     : buttonText(frame, "Queue empty. Press A in detail to add."),
+             kWhite);
     if (snap.recentFailed.empty()) {
         return;
     }
@@ -100,7 +104,7 @@ void drawQueueView(const FrameContext& frame, ViewChrome& chrome) {
     fillRect(renderer, SDL_Rect{48, kListTop, 1040, panelHeight}, SDL_Color{90, 60, 150, 180});
     drawText(renderer, 64, 70, "Total size: " + humanSize(snap.queueTotalBytes), kWhite);
     if (snap.queueCount == 0) {
-        drawEmptyQueueMessage(renderer, snap);
+        drawEmptyQueueMessage(frame);
     }
     for (size_t i = 0; i < rows; ++i) {
         const SDL_Rect row{64, kListTop + 24 + static_cast<int>(i) * kRowHeight, 1008, 22};

@@ -32,7 +32,17 @@ struct Config {
     std::string platformPrefsMode{"auto"}; // auto | sd | romfs
     std::string platformPrefsPathSd{kPlatformPrefsPathSd};
     std::string platformPrefsPathRomfs{"romfs:/platform_prefs.json"};
+
+    // Settings the console's Settings screen changes (and saveSettings writes back).
+    bool swapAB{false};          // confirm on B and go back on A
+    std::string downloadMode;    // "" follows platform_prefs.json; else single_best, bundle_best or all_files
+    int burnInMinutes{3};        // idle minutes before the burn-in screen while downloading; 0 = never
+    bool speedTestOnStart{true}; // run the speed test at launch when speed_test_url is set
 };
+
+// Write the Settings screen's values into config.json, keeping every other key the file has.
+// False with `outError` set if the existing file cannot be read as JSON (it is then left alone).
+bool saveSettings(const Config& cfg, std::string& outError, const std::string& jsonPath = kJsonConfigPath);
 
 // Read config.json into `outCfg`, which supplies the defaults, and validate the result. A .env
 // left by an older release is first folded into config.json (config.json wins on shared keys) and

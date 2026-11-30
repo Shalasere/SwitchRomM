@@ -49,6 +49,7 @@ ViewPalette paletteFor(Status::View view, bool burnInMode) {
         case Status::View::DIAGNOSTICS:
             return {{30, 70, 40, 255}, {40, 120, 70, 255}};
         case Status::View::UPDATER:
+        case Status::View::SETTINGS:
             return {{16, 20, 70, 255}, {50, 70, 170, 255}};
     }
     return {{0, 0, 0, 255}, {40, 80, 140, 255}};
@@ -97,6 +98,8 @@ ScreenSnapshot captureSnapshot(const Status& status) {
     snap.selectedPlatformIndex = status.selectedPlatformIndex;
     snap.selectedRomIndex = status.selectedRomIndex;
     snap.selectedQueueIndex = status.selectedQueueIndex;
+    snap.selectedSettingIndex = status.selectedSettingIndex;
+    snap.settingsMessage = status.settingsMessage;
     snap.currentPlatformName = status.currentPlatformName;
     snap.romSearchQuery = status.romSearchQuery;
     snap.romFilter = status.romFilter;
@@ -269,6 +272,9 @@ void drawViewBody(const FrameContext& frame, ViewChrome& chrome) {
         case Status::View::ERROR:
             drawErrorView(frame, chrome);
             break;
+        case Status::View::SETTINGS:
+            drawSettingsView(frame, chrome);
+            break;
     }
 }
 
@@ -285,6 +291,28 @@ SDL_Rect drawInfoPanel(SDL_Renderer* renderer, SDL_Color fill) {
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 90);
     SDL_RenderDrawRect(renderer, &panel);
     return panel;
+}
+
+std::string buttonText(const FrameContext& frame, const std::string& text) {
+    if (!frame.config.swapAB) {
+        return text;
+    }
+    // A lone "A" or "B" followed by "=", ":" or " to"/" in"/" or" (as in "Press B to return")
+    // names a button; any other A or B is part of a word.
+    std::string out = text;
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (out[i] != 'A' && out[i] != 'B') {
+            continue;
+        }
+        const bool startsWord = i == 0 || out[i - 1] == ' ';
+        const std::string next = out.substr(i + 1, 3);
+        const bool namesButton =
+            !next.empty() && (next[0] == '=' || next[0] == ':' || next == " to" || next == " in" || next == " or");
+        if (startsWord && namesButton) {
+            out[i] = out[i] == 'A' ? 'B' : 'A';
+        }
+    }
+    return out;
 }
 
 int clampSelection(int index, size_t count) {
@@ -314,6 +342,8 @@ const char* viewName(Status::View view) {
             return "UPDATER";
         case Status::View::ACCOUNT:
             return "ACCOUNT";
+        case Status::View::SETTINGS:
+            return "SETTINGS";
     }
     return "UNKNOWN";
 }
@@ -343,6 +373,7 @@ void renderFrame(SDL_Renderer* renderer, const Status& status, const DownloadMan
 
     ViewChrome chrome;
     drawViewBody(frame, chrome);
+    chrome.controls = buttonText(frame, chrome.controls);
 
     if (chrome.controls != state.lastLoggedControls) {
         logDebug("Controls slug: " + chrome.controls, "UI");
