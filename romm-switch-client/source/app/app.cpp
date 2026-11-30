@@ -17,24 +17,21 @@ constexpr uint64_t kSpeedTestBytes = 40ULL * 1024ULL * 1024ULL;
 constexpr int kEarlyFramesLogged = 5;
 constexpr uint64_t kIdleBeforeBurnInMs = 3ULL * 60ULL * 1000ULL;
 
-// The speed shown in the header uses negative values for a test that is running or failed.
-constexpr double kSpeedTestPending = -1.0;
-constexpr double kSpeedTestFailed = -2.0;
-
 void startSpeedTest(App& app) {
     if (app.config.speedTestUrl.empty()) {
         return;
     }
-    app.downloads.setSpeed(kSpeedTestPending);
+    app.downloads.setSpeedTestState(SpeedTestState::Running);
     app.speedTest = std::thread([config = app.config, &app]() {
         std::string err;
         double mbps = 0.0;
         if (runSpeedTest(config, kSpeedTestBytes, mbps, err, &app.shuttingDown)) {
             app.downloads.setSpeed(mbps);
+            app.downloads.setSpeedTestState(SpeedTestState::Done);
             logLine("Startup speed test: " + std::to_string(mbps) + " MB/s");
         } else {
-            app.downloads.setSpeed(kSpeedTestFailed);
-            logLine("Startup speed test failed: " + err);
+            app.downloads.setSpeedTestState(SpeedTestState::Failed);
+            logWarn("Startup speed test failed: " + err);
         }
     });
 }
@@ -66,7 +63,6 @@ void loadConfiguration(App& app) {
     Status& status = app.status;
     if (!configReady && app.config.serverUrl.empty()) {
         // Fresh install: pair first. Storage loads once a server is known.
-        std::lock_guard<std::mutex> lock(status.mutex);
         status.currentView = Status::View::ACCOUNT;
         status.platformPrefs = defaultPlatformPrefs();
         return;
@@ -88,7 +84,6 @@ void loadLocalStorage(App& app) {
     const Config& config = app.config;
     Status& status = app.status;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         status.platformPrefs = defaultPlatformPrefs();
     }
     std::string prefsError;
@@ -96,10 +91,9 @@ void loadLocalStorage(App& app) {
     if (loadPlatformPrefs(config.platformPrefsMode, config.platformPrefsPathSd, config.platformPrefsPathRomfs, prefs,
                           prefsError)) {
         logLine("Platform prefs loaded (mode=" + config.platformPrefsMode + ")");
-        std::lock_guard<std::mutex> lock(status.mutex);
         status.platformPrefs = prefs;
     } else if (!prefsError.empty()) {
-        logLine("Platform prefs load failed: " + prefsError);
+        logWarn("Platform prefs load failed: " + prefsError);
     }
     ensureDirectory(config.downloadDir);
 
@@ -131,7 +125,6 @@ void startBurnInWhenIdle(App& app) {
     if (app.nowMs - app.lastInputMs < kIdleBeforeBurnInMs) {
         return;
     }
-    std::lock_guard<std::mutex> lock(app.status.mutex);
     if (app.status.currentView == Status::View::DOWNLOADING && !app.status.burnInMode) {
         app.status.burnInMode = true;
         app.burnInStartedWhenIdle = true;

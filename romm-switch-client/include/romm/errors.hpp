@@ -1,3 +1,4 @@
+#include "romm/util.hpp"
 #pragma once
 
 #include <algorithm>
@@ -144,13 +145,6 @@ inline ErrorInfo errorForHttpStatus(int status, const std::string& detail) {
     return out;
 }
 
-inline std::string toLowerCopy(const std::string& s) {
-    std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return out;
-}
-
 inline int parseHttpStatusFromMessage(const std::string& msg) {
     // Accept simple forms like "HTTP 401 ..." or "(HTTP 404)".
     auto pos = msg.find("HTTP ");
@@ -180,7 +174,7 @@ inline ErrorInfo classifyError(const std::string& detail, ErrorCategory hint = E
     out.category = hint;
     out.code = ErrorCode::Unknown;
 
-    const std::string l = toLowerCopy(detail);
+    const std::string l = util::toLowerAscii(detail);
     const int http = parseHttpStatusFromMessage(detail);
     if (http > 0) {
         out.httpStatus = http;

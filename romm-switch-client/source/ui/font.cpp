@@ -67,7 +67,7 @@ TTF_Font* face(SizedFonts& sized, size_t index, int scale) {
             SDL_RWops* rw = SDL_RWFromConstMem(g.data[index].address, static_cast<int>(g.data[index].size));
             sized.faces[index] = rw ? TTF_OpenFontRW(rw, 1, kPointsPerScale * scale) : nullptr;
             if (!sized.faces[index]) {
-                logLine(std::string("Shared font ") + std::to_string(index) + " failed to open: " + TTF_GetError());
+                logWarn(std::string("Shared font ") + std::to_string(index) + " failed to open: " + TTF_GetError());
             }
         }
     }
@@ -153,11 +153,11 @@ bool openFonts(SDL_Renderer* renderer) {
         g.available[i] = R_SUCCEEDED(plGetSharedFontByType(&g.data[i], kFontOrder[i])) && g.data[i].address;
     }
     if (!g.available[0]) {
-        logLine("The system's standard font could not be loaded; text will not draw.");
+        logError("The system's standard font could not be loaded; text will not draw.");
         return false;
     }
     if (TTF_Init() != 0) {
-        logLine(std::string("TTF_Init failed: ") + TTF_GetError());
+        logError(std::string("TTF_Init failed: ") + TTF_GetError());
         return false;
     }
     g.ttfOpen = true;

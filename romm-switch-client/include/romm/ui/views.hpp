@@ -30,7 +30,8 @@ constexpr SDL_Color kHintColor{200, 220, 255, 255};
 constexpr SDL_Color kErrorColor{255, 80, 80, 255};
 constexpr SDL_Color kFailureColor{255, 160, 160, 255};
 
-// The Status and download fields one frame needs, copied under their locks so drawing runs unlocked.
+// The Status and download fields one frame needs, copied once per frame (the downloads under their
+// manager's lock) so drawing works from one consistent copy.
 // Long lists are copied only for the rows on screen.
 struct ScreenSnapshot {
     Status::View view{Status::View::PLATFORMS};

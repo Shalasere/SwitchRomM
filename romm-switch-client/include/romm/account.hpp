@@ -3,7 +3,7 @@
 #include "romm/pairing.hpp"
 #include "romm/account_model.hpp"
 #include "romm/config.hpp"
-#include "romm/job_manager.hpp"
+#include "romm/latest_job_worker.hpp"
 #include <optional>
 
 namespace romm {

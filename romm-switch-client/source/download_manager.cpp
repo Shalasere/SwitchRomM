@@ -69,11 +69,11 @@ void DownloadManager::loadSaved(const Config& cfg) {
         std::lock_guard<std::mutex> lock(mutex_);
         std::string error;
         if (!loadLocalManifests(cfg, queue_, history_, error) && !error.empty()) {
-            logLine("Manifest load warning: " + error);
+            logWarn("Manifest load warning: " + error);
         }
         loaded = loadQueueState(cfg, queue_, history_, error, statePath_);
         if (!loaded && !error.empty()) {
-            logLine("Queue state load warning: " + error);
+            logWarn("Queue state load warning: " + error);
         }
         revision_++;
     }
@@ -192,13 +192,18 @@ void DownloadManager::persist() {
     }
     std::string error;
     if (!saveQueueState(queue, error, statePath_) && !error.empty()) {
-        logLine("Queue state save warning: " + error);
+        logWarn("Queue state save warning: " + error);
     }
 }
 
 void DownloadManager::setSpeed(double mbps) {
     std::lock_guard<std::mutex> lock(mutex_);
     speedMBps_ = mbps;
+}
+
+void DownloadManager::setSpeedTestState(SpeedTestState state) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    speedTest_ = state;
 }
 
 bool DownloadManager::queueEmpty() const {
@@ -239,6 +244,7 @@ DownloadProgress DownloadManager::progressLocked() const {
     p.fileBytes = fileBytes_;
     p.fileDone = fileDone_.load();
     p.speedMBps = speedMBps_;
+    p.speedTest = speedTest_;
     // Finished items, the item in progress (with the server's sizes), and everything waiting.
     p.totalBytes = runFinishedBytes_;
     p.totalDone = runFinishedBytes_;
@@ -414,7 +420,7 @@ void DownloadManager::finishRunLocked(size_t failedItems, const std::string& las
     failed_ = true;
     error_ = failedItems == 1 ? lastFailure
                               : std::to_string(failedItems) + " downloads failed; see Recent failures in the queue.";
-    logLine("Downloads finished: " + error_);
+    logError("Downloads finished: " + error_);
 }
 
 } // namespace romm

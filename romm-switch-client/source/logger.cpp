@@ -1,4 +1,5 @@
 #include "romm/logger.hpp"
+#include "romm/util.hpp"
 #include "romm/paths.hpp"
 #include "romm/filesystem.hpp"
 #include <cstdio>
@@ -51,11 +52,7 @@ void setLogLevel(LogLevel level) {
 }
 
 void setLogLevelFromString(const std::string& level) {
-    std::string l;
-    l.reserve(level.size());
-    for (char c : level) {
-        l.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
+    const std::string l = util::toLowerAscii(level);
     if (l == "debug") {
         gMinLevel = LogLevel::Debug;
     } else if (l == "warn") {
@@ -71,7 +68,9 @@ static void logInternal(LogLevel level, const std::string& tag, const std::strin
     if (level < gMinLevel) {
         return;
     }
-    std::string line = "[" + tag + "] " + msg;
+    // Warnings and errors say so, so they can be found in a long log.
+    const char* marker = level == LogLevel::Error ? "ERROR: " : (level == LogLevel::Warn ? "WARN: " : "");
+    std::string line = "[" + tag + "] " + marker + msg;
     // Write to stdio (nxlink), debug SVC, and append to sdmc log file
     // stdout/nxlink + debug monitor
     // One write per line; separate cout/printf calls duplicated and interleaved output.

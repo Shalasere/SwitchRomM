@@ -4,10 +4,9 @@
 #include "romm/errors.hpp"
 #include "romm/platform_prefs.hpp"
 #include "romm/planner.hpp"
-#include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
-#include <mutex>
 #include <utility>
 
 namespace romm {
@@ -16,12 +15,9 @@ enum class RomFilter { All, Queued, Resumable, Failed, Completed, NotQueued };
 enum class RomSort { TitleAsc, TitleDesc, SizeDesc, SizeAsc };
 
 // The UI's state: the current view, what was loaded from the server, selections, and the state
-// of the diagnostics and updater screens. Downloads live in DownloadManager.
+// of the diagnostics and updater screens. Only the UI thread touches it: background jobs return
+// their results for the UI thread to apply, and downloads live in DownloadManager. So it has no lock.
 struct Status {
-    // Guards everything below that is not atomic. The UI thread and the background jobs that
-    // publish into it (ROM fetches, the server probe) share this struct.
-    mutable std::mutex mutex;
-
     // Current UI/view state
     enum class View {
         PLATFORMS,
@@ -66,8 +62,8 @@ struct Status {
     bool burnInMode{false}; // burn-in prevention "black screen" overlay for DOWNLOADING
 
     // Network/IO busy indicator for UI throbber.
-    std::atomic<bool> netBusy{false};
-    std::atomic<uint32_t> netBusySinceMs{0};
+    bool netBusy{false};
+    uint32_t netBusySinceMs{0};
     std::string netBusyWhat;
     uint64_t romFetchGeneration{0}; // increments to cancel/ignore stale ROM fetches
 
@@ -132,15 +128,15 @@ inline const char* romSortLabel(RomSort sort) {
     return "Title A-Z";
 }
 
-// The header's busy spinner, shown while `what` is loading. Caller holds status.mutex.
-inline void setNetBusyLocked(Status& status, const char* what, uint32_t nowMs) {
-    status.netBusy.store(true);
-    status.netBusySinceMs.store(nowMs);
+// The header's busy spinner, shown while `what` is loading.
+inline void setNetBusy(Status& status, const char* what, uint32_t nowMs) {
+    status.netBusy = true;
+    status.netBusySinceMs = nowMs;
     status.netBusyWhat = what;
 }
 
-inline void clearNetBusyLocked(Status& status) {
-    status.netBusy.store(false);
+inline void clearNetBusy(Status& status) {
+    status.netBusy = false;
     status.netBusyWhat.clear();
 }
 

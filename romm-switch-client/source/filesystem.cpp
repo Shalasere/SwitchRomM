@@ -13,7 +13,7 @@ bool ensureDirectory(const std::string& path) {
     std::error_code ec;
     bool ok = std::filesystem::create_directories(p, ec) || std::filesystem::exists(p, ec);
     if (!ok) {
-        logLine("Failed to ensure directory: " + path);
+        logError("Failed to ensure directory: " + path);
     }
     return ok;
 }

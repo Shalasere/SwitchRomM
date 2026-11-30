@@ -90,7 +90,6 @@ void copyDownloads(const DownloadManager& downloads, int selectedQueueIndex, Scr
 
 ScreenSnapshot captureSnapshot(const Status& status) {
     ScreenSnapshot snap;
-    std::lock_guard<std::mutex> guard(status.mutex);
     snap.view = status.currentView;
     snap.platforms = status.platforms; // a few dozen entries at most
     snap.romsRevision = status.romsRevision;
@@ -103,8 +102,8 @@ ScreenSnapshot captureSnapshot(const Status& status) {
     snap.romFilter = status.romFilter;
     snap.romSort = status.romSort;
     snap.appletMode = status.appletMode;
-    snap.netBusy = status.netBusy.load();
-    snap.netBusySinceMs = status.netBusySinceMs.load();
+    snap.netBusy = status.netBusy;
+    snap.netBusySinceMs = status.netBusySinceMs;
     snap.lastError = status.lastError;
     snap.lastErrorInfo = status.lastErrorInfo;
     snap.queueReorderActive = status.queueReorderActive;
@@ -192,15 +191,16 @@ const std::string& clockAndBattery(RenderState& state) {
 
 // Right side of the header: the startup speed test result (if any) and the clock.
 std::string headerStatusText(const ScreenSnapshot& snap, RenderState& state) {
-    // The speed is -1 while the speed test runs and -2 when it failed.
     const double speed = snap.download.speedMBps;
     std::string text;
     if (speed > 0.05) {
         std::ostringstream oss;
         oss << "SPD:" << std::fixed << std::setprecision(1) << speed << " MB/s";
         text = oss.str() + "  ";
-    } else if (speed < 0.0) {
-        text = speed == -2.0 ? "SPD:err  " : "SPD:...  ";
+    } else if (snap.download.speedTest == SpeedTestState::Running) {
+        text = "SPD:...  ";
+    } else if (snap.download.speedTest == SpeedTestState::Failed) {
+        text = "SPD:err  ";
     }
     return text + clockAndBattery(state);
 }

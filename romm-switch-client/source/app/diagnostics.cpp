@@ -46,7 +46,6 @@ void requestServerProbe(App& app) {
     req.config = app.session.snapshot();
     {
         Status& status = app.status;
-        std::lock_guard<std::mutex> lock(status.mutex);
         req.generation = ++status.diagnosticsProbeGeneration;
         status.diagnosticsProbeInFlight = true;
         status.diagnosticsLastProbeDetail.clear();
@@ -60,7 +59,6 @@ void pollServerProbe(App& app) {
         return;
     }
     Status& status = app.status;
-    std::lock_guard<std::mutex> lock(status.mutex);
     if (probe->generation != status.diagnosticsProbeGeneration) {
         return;
     }
@@ -81,7 +79,6 @@ void exportDiagnosticsSummary(App& app) {
     const Status& status = app.status;
     std::vector<std::string> lines;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         lines.push_back("Diagnostics Summary");
         lines.push_back("View=" + std::string(ui::viewName(status.currentView)));
         lines.push_back("ServerURL=" + config.serverUrl);

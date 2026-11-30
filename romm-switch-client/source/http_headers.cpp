@@ -1,4 +1,5 @@
 #include "romm/http_common.hpp"
+#include "romm/util.hpp"
 
 #include <cctype>
 #include <cerrno>
@@ -8,23 +9,6 @@
 namespace romm {
 
 namespace {
-
-std::string trimBlanks(std::string s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
-        s.erase(s.begin());
-    }
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) {
-        s.pop_back();
-    }
-    return s;
-}
-
-std::string toLower(std::string s) {
-    for (auto& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
 
 // A whole decimal number (trailing spaces allowed). Uses strtoull, so a leading sign or
 // whitespace is accepted exactly as before.
@@ -45,14 +29,14 @@ void parseContentRange(const std::string& value, ParsedHttpResponse& out) {
     if (bytesPos != std::string::npos) {
         range = range.substr(bytesPos + 5);
     }
-    range = trimBlanks(range);
+    range = util::trimmed(range);
     const auto dash = range.find('-');
     const auto slash = range.find('/');
     if (dash != std::string::npos && slash != std::string::npos && dash < slash) {
         uint64_t start = 0;
         uint64_t end = 0;
-        const bool startOk = parseDecimal(trimBlanks(range.substr(0, dash)), start);
-        const bool endOk = parseDecimal(trimBlanks(range.substr(dash + 1, slash - dash - 1)), end);
+        const bool startOk = parseDecimal(util::trimmed(range.substr(0, dash)), start);
+        const bool endOk = parseDecimal(util::trimmed(range.substr(dash + 1, slash - dash - 1)), end);
         if (startOk && endOk && end >= start) {
             out.hasContentRange = true;
             out.contentRangeStart = start;
@@ -60,7 +44,7 @@ void parseContentRange(const std::string& value, ParsedHttpResponse& out) {
         }
     }
     if (slash != std::string::npos && slash + 1 < range.size()) {
-        const std::string totalText = trimBlanks(range.substr(slash + 1));
+        const std::string totalText = util::trimmed(range.substr(slash + 1));
         uint64_t total = 0;
         if (!totalText.empty() && totalText != "*" && parseDecimal(totalText, total)) {
             out.hasContentRangeTotal = true;
@@ -123,9 +107,9 @@ bool parseHttpResponseHeaders(const std::string& headerBlock, ParsedHttpResponse
         if (colon == std::string::npos) {
             continue;
         }
-        const std::string key = toLower(line.substr(0, colon));
-        const std::string value = trimBlanks(line.substr(colon + 1));
-        const std::string valueLower = toLower(value);
+        const std::string key = util::toLowerAscii(line.substr(0, colon));
+        const std::string value = util::trimmed(line.substr(colon + 1));
+        const std::string valueLower = util::toLowerAscii(value);
 
         if (key == "content-length") {
             uint64_t length = 0;

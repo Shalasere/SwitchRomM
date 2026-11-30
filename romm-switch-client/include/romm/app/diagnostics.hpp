@@ -2,7 +2,7 @@
 
 #include "romm/config.hpp"
 #include "romm/errors.hpp"
-#include "romm/job_manager.hpp"
+#include "romm/latest_job_worker.hpp"
 
 #include <cstdint>
 #include <string>

@@ -16,7 +16,7 @@ Settings live in one file, `sdmc:/config/romm_switch_client/config.json`. Pairin
 
 ## Schema version and older files
 - `schema_version`: the current version is `1`. A file without it is read as version `0`, which accepts older key names: upper-case `.env`-style keys (`SERVER_URL`), camel case (`serverUrl`), and `platform_id`, `download_path`, `timeout_seconds` and `fat32_split`.
-- Releases before 0.4 also read `sdmc:/config/romm_switch_client/.env`. On the first launch of 0.4 its keys are folded into `config.json`, with `config.json` winning where both set a key as before; the previous `config.json` is kept as `config.json.bak` and the `.env` is renamed `.env.migrated`. If `config.json` cannot be read or written, nothing is changed and both files are read the old way.
+- Releases before 0.3.5 also read `sdmc:/config/romm_switch_client/.env`. On the first launch of 0.3.5 its keys are folded into `config.json`, with `config.json` winning where both set a key as before; the previous `config.json` is kept as `config.json.bak` and the `.env` is renamed `.env.migrated`. If `config.json` cannot be read or written, nothing is changed and both files are read the old way.
 
 ## Files created by the client
 - Downloads: `<DOWNLOAD_DIR>/<Title or fsName>_<id>.<ext>` (single file, ID-suffixed for collisions) or `<DOWNLOAD_DIR>/<Title or fsName>_<id>.<ext>/00 01 ...` (multi-part DBI layout).

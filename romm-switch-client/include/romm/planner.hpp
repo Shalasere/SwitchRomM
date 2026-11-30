@@ -31,7 +31,8 @@ struct DownloadBundle {
     }
 };
 
-// Stage 1: trivial plan builder (single file), to be extended to multi-file bundles.
+// Which of the ROM's files to download, by the platform's rules: one best file, a bundle (every
+// disc plus its playlist, say) or all files. Only files of the "game" category are considered.
 DownloadBundle buildBundleFromGame(const Game& g, const PlatformPrefs& prefs);
 
 } // namespace romm

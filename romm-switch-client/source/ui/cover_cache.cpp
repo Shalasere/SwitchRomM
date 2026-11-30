@@ -36,7 +36,7 @@ void CoverCache::uploadFinishedCover(SDL_Renderer* renderer) {
         return;
     }
     if (!result->ok || result->pixels.empty()) {
-        logLine("Cover fetch failed for " + result->title + ": " + result->error);
+        logWarn("Cover fetch failed for " + result->title + ": " + result->error);
         failedUrl_ = result->url; // not retried until another cover has been shown
         return;
     }
@@ -54,7 +54,7 @@ void CoverCache::uploadFinishedCover(SDL_Renderer* renderer) {
     if (texture) {
         SDL_DestroyTexture(texture);
     }
-    logLine("Cover texture upload failed for " + result->title);
+    logWarn("Cover texture upload failed for " + result->title);
 }
 
 SDL_Texture* CoverCache::textureFor(const std::string& url) const {

@@ -1,4 +1,5 @@
 #include "romm/platform_prefs.hpp"
+#include "romm/util.hpp"
 #include "romm/logger.hpp"
 
 #include <fstream>
@@ -8,13 +9,8 @@
 
 namespace romm {
 
-static std::string toLower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
-}
-
 static std::string normalizeExt(const std::string& ext) {
-    std::string e = toLower(ext);
+    std::string e = util::toLowerAscii(ext);
     if (e.empty()) {
         return e;
     }
@@ -74,8 +70,8 @@ static bool parsePlatformPrefsJson(const std::string& body, PlatformPrefs& out, 
         pp.mode = po["mode"].stringOr(pp.mode);
         pp.preferExt = stringList(po["prefer_ext"], normalizeExt);
         pp.ignoreExt = stringList(po["ignore_ext"], normalizeExt);
-        pp.avoidNameTokens = stringList(po["avoid_name_tokens"], toLower);
-        prefs.bySlug[toLower(slug)] = pp;
+        pp.avoidNameTokens = stringList(po["avoid_name_tokens"], util::toLowerAscii);
+        prefs.bySlug[util::toLowerAscii(slug)] = pp;
     }
     out = std::move(prefs);
     return true;
@@ -94,7 +90,7 @@ static bool readFile(const std::string& path, std::string& out) {
 bool loadPlatformPrefs(const std::string& mode, const std::string& sdPath, const std::string& romfsPath,
                        PlatformPrefs& outPrefs, std::string& outError) {
     // Mode: auto (prefer SD), sd (force SD), romfs (force romfs)
-    const std::string m = toLower(mode);
+    const std::string m = util::toLowerAscii(mode);
     const bool trySdFirst = (m == "auto" || m == "sd");
     const bool allowRomfs = (m != "sd");
     std::string body;

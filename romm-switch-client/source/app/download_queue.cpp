@@ -21,7 +21,7 @@ constexpr int kTraceFramesAfterNavigation = 8;
 constexpr int kTraceFramesAfterDuplicate = 4;
 
 // The enriched game carries its file list; put it everywhere the list shows that ROM.
-void replaceListedGameLocked(Status& status, const Game& enriched) {
+void replaceListedGame(Status& status, const Game& enriched) {
     for (auto* list : {&status.roms, &status.romsAll}) {
         auto it = std::find_if(list->begin(), list->end(), [&](const Game& g) { return g.id == enriched.id; });
         if (it != list->end()) {
@@ -34,7 +34,6 @@ void enqueueEnrichedRom(App& app, Game enriched) {
     Status& status = app.status;
     DownloadBundle bundle;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         bundle = buildBundleFromGame(enriched, status.platformPrefs);
     }
     if (!bundle.files.empty()) {
@@ -49,10 +48,9 @@ void enqueueEnrichedRom(App& app, Game enriched) {
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        replaceListedGameLocked(status, enriched);
+        replaceListedGame(status, enriched);
         if (romFilterNeedsQueueState(status.romFilter)) {
-            rebuildVisibleRomsLocked(app, false);
+            rebuildVisibleRoms(app, false);
         } else {
             status.romsRevision++;
         }
@@ -87,13 +85,12 @@ void queueSelectedRom(App& app) {
     EnrichRequest req;
     {
         Status& status = app.status;
-        std::lock_guard<std::mutex> lock(status.mutex);
         const int sel = status.selectedRomIndex;
         if (sel < 0 || sel >= static_cast<int>(status.roms.size())) {
             return;
         }
         req.game = status.roms[static_cast<size_t>(sel)];
-        setNetBusyLocked(status, "Fetching file list...", SDL_GetTicks());
+        setNetBusy(status, "Fetching file list...", SDL_GetTicks());
     }
     req.config = app.session.snapshot();
     req.generation = ++enrichment.generation;
@@ -110,26 +107,23 @@ void pollEnrichedRom(App& app) {
     Status& status = app.status;
     enrichment.inFlight = false;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
-        clearNetBusyLocked(status);
+        clearNetBusy(status);
     }
     if (result->ok) {
         enqueueEnrichedRom(app, std::move(result->game));
         return;
     }
-    std::lock_guard<std::mutex> lock(status.mutex);
     status.currentView = Status::View::ERROR;
     status.lastError = result->error;
     status.lastErrorInfo =
         result->info.code == ErrorCode::None ? classifyError(result->error, ErrorCategory::Data) : result->info;
     explainIfOffline(status.lastErrorInfo);
-    logLine("Failed to enrich ROM with files: " + result->error);
+    logError("Failed to enrich ROM with files: " + result->error);
 }
 
 void openQueue(App& app) {
     Status& status = app.status;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         // Remember the last browsing view so B returns there, not to the progress screen.
         if (status.currentView != Status::View::QUEUE && status.currentView != Status::View::DOWNLOADING) {
             status.prevQueueView = status.currentView;
@@ -144,7 +138,7 @@ void openQueue(App& app) {
     app.viewChangedThisFrame = true;
 }
 
-void moveQueueCursorLocked(App& app, int delta) {
+void moveQueueCursor(App& app, int delta) {
     Status& status = app.status;
     DownloadManager& downloads = app.downloads;
     const int size = static_cast<int>(downloads.queueSize());
@@ -180,7 +174,6 @@ void toggleQueueReorder(App& app) {
     bool toggled = false;
     bool pickedUp = false;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (status.queueReorderActive) {
             status.queueReorderActive = false;
             toggled = true;
@@ -217,7 +210,6 @@ bool removePickedUpQueueItem(App& app) {
     DownloadManager& downloads = app.downloads;
     std::string removedTitle;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         if (status.currentView != Status::View::QUEUE || !status.queueReorderActive) {
             return false;
         }
@@ -241,7 +233,6 @@ void startQueuedDownloads(App& app) {
     Status& status = app.status;
     bool inQueue = false;
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         inQueue = status.currentView == Status::View::QUEUE;
     }
     if (!inQueue || app.downloads.queueEmpty()) {
@@ -251,11 +242,10 @@ void startQueuedDownloads(App& app) {
     if (app.downloads.running()) {
         logLine("Download already running; opening DOWNLOADING view.");
     } else if (!app.downloads.start(app.config)) {
-        logLine("Downloads could not start.");
+        logError("Downloads could not start.");
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(status.mutex);
         status.currentView = Status::View::DOWNLOADING;
         status.burnInMode = false;
     }

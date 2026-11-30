@@ -28,7 +28,6 @@ int clampStep(int index, int delta, size_t count) {
 
 void moveSelection(App& app, int delta) {
     Status& status = app.status;
-    std::lock_guard<std::mutex> lock(status.mutex);
     switch (status.currentView) {
         case Status::View::PLATFORMS:
             status.selectedPlatformIndex = clampStep(status.selectedPlatformIndex, delta, status.platforms.size());
@@ -38,7 +37,7 @@ void moveSelection(App& app, int delta) {
             status.selectedRomIndex = clampStep(status.selectedRomIndex, delta, status.roms.size());
             break;
         case Status::View::QUEUE:
-            moveQueueCursorLocked(app, delta);
+            moveQueueCursor(app, delta);
             break;
         default:
             break;
@@ -57,8 +56,8 @@ void quit(App& app) {
     app.downloads.stop();
 }
 
-// Go back to `view`, logging where from. Caller holds status.mutex.
-void returnToLocked(App& app, Status::View view, const char* from) {
+// Go back to `view`, logging where from.
+void returnTo(App& app, Status::View view, const char* from) {
     app.status.currentView = view;
     app.render.traceNextFrames(kTraceFramesAfterNavigation);
     logLine(std::string("Back from ") + from + " to " + ui::viewName(view) + ".");
@@ -79,7 +78,6 @@ bool onPlatformsAction(App& app, Action action) {
         case Action::OpenDiagnostics: {
             bool probe = false;
             {
-                std::lock_guard<std::mutex> lock(status.mutex);
                 status.prevDiagnosticsView = status.currentView;
                 status.currentView = Status::View::DIAGNOSTICS;
                 app.viewChangedThisFrame = true;
@@ -91,7 +89,6 @@ bool onPlatformsAction(App& app, Action action) {
             return true;
         }
         case Action::OpenUpdater: {
-            std::lock_guard<std::mutex> lock(status.mutex);
             status.prevUpdaterView = status.currentView;
             status.currentView = Status::View::UPDATER;
         }
@@ -100,9 +97,8 @@ bool onPlatformsAction(App& app, Action action) {
             app.viewChangedThisFrame = true;
             return true;
         case Action::Back: {
-            std::lock_guard<std::mutex> lock(status.mutex);
-            if (status.netBusy.load()) {
-                cancelRomFetchLocked(app); // B while a ROM list loads cancels it
+            if (status.netBusy) {
+                cancelRomFetch(app); // B while a ROM list loads cancels it
                 app.viewChangedThisFrame = true;
             } else {
                 logLine("Back on PLATFORMS ignored.");
@@ -127,7 +123,6 @@ bool onRomListAction(App& app, Action action) {
             editRomSearch(app);
             return true;
         case Action::Select: {
-            std::lock_guard<std::mutex> lock(status.mutex);
             if (!status.roms.empty()) {
                 status.currentView = Status::View::DETAIL;
                 app.viewChangedThisFrame = true;
@@ -137,7 +132,6 @@ bool onRomListAction(App& app, Action action) {
             app.render.traceNextFrames(kTraceFramesAfterNavigation);
             return true;
         case Action::Back: {
-            std::lock_guard<std::mutex> lock(status.mutex);
             status.currentView = Status::View::PLATFORMS;
             app.browser.remoteSearch.clear();
             app.render.traceNextFrames(kTraceFramesAfterNavigation);
@@ -156,7 +150,6 @@ bool onDetailAction(App& app, Action action) {
             queueSelectedRom(app);
             return true;
         case Action::Back: {
-            std::lock_guard<std::mutex> lock(app.status.mutex);
             app.status.currentView = Status::View::ROMS;
             app.render.traceNextFrames(kTraceFramesAfterNavigation);
             logLine("Back to ROMS from DETAIL.");
@@ -183,7 +176,6 @@ bool onQueueAction(App& app, Action action) {
         case Action::Back: {
             bool droppedItem = false;
             {
-                std::lock_guard<std::mutex> lock(status.mutex);
                 if (status.queueReorderActive) {
                     // B drops a picked-up item, like A.
                     status.queueReorderActive = false;
@@ -196,7 +188,7 @@ bool onQueueAction(App& app, Action action) {
                     if (destination == Status::View::QUEUE || destination == Status::View::DOWNLOADING) {
                         destination = Status::View::PLATFORMS;
                     }
-                    returnToLocked(app, destination, "QUEUE");
+                    returnTo(app, destination, "QUEUE");
                 }
             }
             if (droppedItem) {
@@ -213,14 +205,12 @@ bool onDownloadingAction(App& app, Action action) {
     Status& status = app.status;
     switch (action) {
         case Action::OpenDiagnostics: {
-            std::lock_guard<std::mutex> lock(status.mutex);
             status.burnInMode = !status.burnInMode;
             logLine(std::string("Burn-in prevention screen ") + (status.burnInMode ? "enabled" : "disabled") + ".");
             app.viewChangedThisFrame = true;
             return true;
         }
         case Action::Back: {
-            std::lock_guard<std::mutex> lock(status.mutex);
             status.currentView = Status::View::QUEUE;
             status.burnInMode = false;
             app.render.traceNextFrames(kTraceFramesAfterNavigation);
@@ -250,7 +240,6 @@ bool onDiagnosticsAction(App& app, Action action) {
         case Action::OpenDiagnostics: {
             bool probe = false;
             {
-                std::lock_guard<std::mutex> lock(status.mutex);
                 probe = !status.diagnosticsProbeInFlight;
             }
             if (probe) {
@@ -259,8 +248,7 @@ bool onDiagnosticsAction(App& app, Action action) {
             return true;
         }
         case Action::Back: {
-            std::lock_guard<std::mutex> lock(status.mutex);
-            returnToLocked(app, status.prevDiagnosticsView, "DIAGNOSTICS");
+            returnTo(app, status.prevDiagnosticsView, "DIAGNOSTICS");
             return true;
         }
         default:
@@ -279,8 +267,7 @@ bool onUpdaterAction(App& app, Action action) {
             app.viewChangedThisFrame = true;
             return true;
         case Action::Back: {
-            std::lock_guard<std::mutex> lock(app.status.mutex);
-            returnToLocked(app, app.status.prevUpdaterView, "UPDATER");
+            returnTo(app, app.status.prevUpdaterView, "UPDATER");
             return true;
         }
         default:
@@ -338,7 +325,6 @@ bool wakeFromIdleBurnIn(App& app) {
         return false;
     }
     app.burnInStartedWhenIdle = false;
-    std::lock_guard<std::mutex> lock(app.status.mutex);
     if (!app.status.burnInMode) {
         return false;
     }
@@ -374,7 +360,6 @@ void handleAction(App& app, Action action) {
     }
     Status::View view;
     {
-        std::lock_guard<std::mutex> lock(app.status.mutex);
         view = app.status.currentView;
     }
     if (view != Status::View::ACCOUNT) {
