@@ -1,5 +1,5 @@
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 
 namespace romm::ui {
@@ -42,27 +42,28 @@ void drawDetailView(const FrameContext& frame, ViewChrome& chrome) {
     }
 
     const Game& game = frame.snap.romsVisible[0];
-    chrome.header = "DETAIL [" + fitText(game.title, 22) + "]";
+    chrome.header = "DETAIL [" + fitText(game.title, 760) + "]";
 
     const SDL_Rect cover{70, 110, 240, 240};
     drawCover(frame, game, cover);
 
     const SDL_Rect info{330, 110, 880, 240};
     fillRect(renderer, info, SDL_Color{32, 64, 130, 220});
-    drawText(renderer, cover.x + 12, cover.y + cover.h + 16, fitText(game.title, 28), kWhite);
+    drawText(renderer, cover.x + 12, cover.y + cover.h + 16,
+             fitText(game.title, kScreenWidth - cover.x - 12 - kTextMargin * 2), kWhite);
 
     const int textX = info.x + 16;
     constexpr int kLineHeight = 40;
     int y = info.y + 16;
-    drawText(renderer, textX, y,
-             "Platform=" + fitText(game.platformSlug.empty() ? game.platformId : game.platformSlug, 22), kWhite);
-    y += kLineHeight;
-    drawText(renderer, textX, y, "Size=" + humanSize(game.sizeBytes), kWhite);
-    y += kLineHeight;
-    drawText(renderer, textX, y, "ID=" + fitText(game.id, 22), kWhite);
-    y += kLineHeight;
-    drawText(renderer, textX, y, "FsName=" + fitText(game.fsName, 34), kWhite);
-    y += kLineHeight;
+    // "Label=value", with the value cut to what is left of the panel's width.
+    auto field = [&](const std::string& label, const std::string& value) {
+        drawText(renderer, textX, y, label + fitText(value, info.w - 32 - textWidth(label)), kWhite);
+        y += kLineHeight;
+    };
+    field("Platform=", game.platformSlug.empty() ? game.platformId : game.platformSlug);
+    field("Size=", humanSize(game.sizeBytes));
+    field("ID=", game.id);
+    field("FsName=", game.fsName);
     drawText(renderer, textX, y, "Queue size=" + std::to_string(frame.snap.queueCount), kWhite);
 }
 

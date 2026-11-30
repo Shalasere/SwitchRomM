@@ -6,7 +6,7 @@
 #include "romm/paths.hpp"
 #include "romm/self_update.hpp"
 #include "romm/version.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/render.hpp"
 
 #include <switch.h>
@@ -118,15 +118,12 @@ void installStagedUpdate(int argc, char** argv) {
                            [](const std::string& msg) { logLine(msg); });
 }
 
-bool mountRomfsAndLoadFont() {
+bool mountRomfs() {
     if (R_FAILED(romfsInit())) {
-        logLine("romfs mount failed; using built-in glyphs.");
+        logLine("romfs mount failed; using the built-in platform preferences.");
         return false;
     }
     logLine("romfs mounted.");
-    if (!ui::loadHd44780Font()) {
-        logLine("HD44780 font load failed; using built-in glyphs.");
-    }
     return true;
 }
 
@@ -155,10 +152,13 @@ bool openSdlVideo(SdlVideo& video) {
         return false;
     }
     logLine("Using SDL software renderer.");
+    // Glyphs are textures on this renderer, so the fonts open after it.
+    ui::openFonts(video.renderer);
     return true;
 }
 
 void closeSdlVideo(SdlVideo& video) {
+    ui::closeFonts();
     if (video.renderer) {
         SDL_DestroyRenderer(video.renderer);
     }

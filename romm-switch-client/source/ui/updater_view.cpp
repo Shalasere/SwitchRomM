@@ -1,5 +1,5 @@
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 #include "romm/version.hpp"
 
@@ -21,7 +21,7 @@ std::string latestReleaseLine(const ScreenSnapshot& snap) {
     }
     std::string line = "Latest: " + (snap.updateLatestTag.empty() ? std::string("(unknown)") : snap.updateLatestTag);
     if (!snap.updateLatestPublishedAt.empty()) {
-        line += "  " + fitText(snap.updateLatestPublishedAt, 20);
+        line += "  " + fitText(snap.updateLatestPublishedAt, 280);
     }
     return line;
 }
@@ -47,19 +47,19 @@ void drawUpdaterView(const FrameContext& frame, ViewChrome& chrome) {
     line(latestReleaseLine(snap), kDetailColor, 30);
 
     if (!snap.updateError.empty()) {
-        line("Error: " + fitText(snap.updateError, 64), kBadColor, 26);
+        line("Error: " + fitText(snap.updateError, 896), kBadColor, 26);
     } else if (!snap.updateStatus.empty()) {
-        line("Status: " + fitText(snap.updateStatus, 64), kWarnColor, 26);
+        line("Status: " + fitText(snap.updateStatus, 896), kWarnColor, 26);
     }
 
     if (snap.updateChecked && snap.updateAvailable) {
         std::string available = "Update available.";
         if (!snap.updateLatestName.empty()) {
-            available += "  " + fitText(snap.updateLatestName, 40);
+            available += "  " + fitText(snap.updateLatestName, 560);
         }
         line(available, kGoodColor);
         if (!snap.updateAssetName.empty()) {
-            line("Asset: " + fitText(snap.updateAssetName, 42) + "  " + humanSize(snap.updateAssetSizeBytes),
+            line("Asset: " + fitText(snap.updateAssetName, 588) + "  " + humanSize(snap.updateAssetSizeBytes),
                  kDetailColor);
         }
     } else if (snap.updateChecked) {
@@ -69,7 +69,7 @@ void drawUpdaterView(const FrameContext& frame, ViewChrome& chrome) {
     if (snap.updateDownloaded) {
         line("Update downloaded.", kGoodColor);
         if (!snap.updateStagedPath.empty()) {
-            line("Staged: " + fitText(snap.updateStagedPath, 62), kDetailColor);
+            line("Staged: " + fitText(snap.updateStagedPath, 868), kDetailColor);
         }
         line("Restart the app to apply.", kWarnColor);
     } else if (snap.updateDownloadInFlight) {

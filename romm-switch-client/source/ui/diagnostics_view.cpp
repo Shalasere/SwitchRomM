@@ -1,6 +1,6 @@
 #include "romm/filesystem.hpp"
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 
 namespace romm::ui {
@@ -57,8 +57,8 @@ void drawDiagnosticsView(const FrameContext& frame, ViewChrome& chrome) {
     SectionWriter out(frame.renderer, panel);
 
     out.title("Config");
-    out.line("Server: " + fitText(config.serverUrl, 58));
-    out.line("DownloadDir: " + fitText(config.downloadDir, 50));
+    out.line("Server: " + fitText(config.serverUrl, 812));
+    out.line("DownloadDir: " + fitText(config.downloadDir, 700));
     out.line("Timeout: " + std::to_string(config.httpTimeoutSeconds) +
              "s  FAT32: " + std::string(config.fat32Safe ? "true" : "false") + "  Log: " + config.logLevel);
     out.endSection();
@@ -66,7 +66,7 @@ void drawDiagnosticsView(const FrameContext& frame, ViewChrome& chrome) {
     out.title("Health");
     out.line("Server: " + serverReachability(snap));
     out.line(snap.diagnosticsLastProbeDetail.empty() ? "Probe: (none yet)"
-                                                     : "Probe: " + fitText(snap.diagnosticsLastProbeDetail, 62));
+                                                     : "Probe: " + fitText(snap.diagnosticsLastProbeDetail, 868));
     out.line("SD Free: " + humanSize(getFreeSpace(config.downloadDir)));
     out.endSection();
 
@@ -78,7 +78,7 @@ void drawDiagnosticsView(const FrameContext& frame, ViewChrome& chrome) {
     out.title("Last Error");
     out.line(std::string(errorCategoryLabel(snap.lastErrorInfo.category)) + " / " +
              errorCodeLabel(snap.lastErrorInfo.code));
-    out.line(fitText(snap.lastError.empty() ? "(none)" : snap.lastError, 64));
+    out.line(fitText(snap.lastError.empty() ? "(none)" : snap.lastError, 896));
 }
 
 } // namespace romm::ui

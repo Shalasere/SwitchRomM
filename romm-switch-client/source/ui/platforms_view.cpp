@@ -1,4 +1,4 @@
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 
 #include <algorithm>
@@ -19,7 +19,7 @@ void drawPlatformsView(const FrameContext& frame, ViewChrome& chrome) {
         const Platform& platform = snap.platforms[static_cast<size_t>(selected)];
         const std::string& serverName = !platform.slug.empty() ? platform.slug : platform.id;
         if (!serverName.empty()) {
-            chrome.header += "  RomM Platform: " + fitText(serverName, 16);
+            chrome.header += "  RomM Platform: " + fitText(serverName, 224);
         }
     }
     chrome.controls = "A=open Y=queue Minus=account R=diagnostics L=updater Plus=exit D-Pad=scroll";
@@ -30,7 +30,7 @@ void drawPlatformsView(const FrameContext& frame, ViewChrome& chrome) {
         const SDL_Rect row{64, 72 + static_cast<int>(i) * kRowHeight, 520, 24};
         const bool isSelected = static_cast<int>(i) == selected;
         fillRect(frame.renderer, row, isSelected ? SDL_Color{70, 140, 240, 255} : SDL_Color{40, 70, 120, 200});
-        drawText(frame.renderer, row.x + 14, row.y + 6, fitText(snap.platforms[i].name, 40), kWhite);
+        drawText(frame.renderer, row.x + 14, row.y + 6, fitText(snap.platforms[i].name, row.w - 28), kWhite);
     }
     if (snap.appletMode) {
         // The usual homebrew advice: applet mode (album launch) gets a fraction of the memory.

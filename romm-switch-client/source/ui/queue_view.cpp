@@ -1,5 +1,5 @@
 #include "romm/text.hpp"
-#include "romm/ui/bitmap_font.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/views.hpp"
 
 #include <algorithm>
@@ -7,6 +7,9 @@
 namespace romm::ui {
 
 namespace {
+
+// Recent failures run across the queue panel (x 64 to 1072).
+constexpr int kFailureLineWidth = 1000;
 
 constexpr int kRowHeight = 26;
 constexpr int kListTop = 96;
@@ -60,7 +63,8 @@ void drawEmptyQueueMessage(SDL_Renderer* renderer, const ScreenSnapshot& snap) {
     drawText(renderer, 64, y, "Recent failures:", SDL_Color{255, 210, 210, 255});
     y += kTextLineHeight;
     for (const auto& item : snap.recentFailed) {
-        drawText(renderer, 64, y, fitText(item.game.title + (item.error.empty() ? "" : (": " + item.error)), 62),
+        drawText(renderer, 64, y,
+                 fitText(item.game.title + (item.error.empty() ? "" : (": " + item.error)), kFailureLineWidth),
                  kFailureColor);
         y += kTextLineHeight;
     }
@@ -68,12 +72,13 @@ void drawEmptyQueueMessage(SDL_Renderer* renderer, const ScreenSnapshot& snap) {
 
 void drawQueueRow(SDL_Renderer* renderer, const QueueItem& item, const SDL_Rect& row, bool selected) {
     fillRect(renderer, row, selected ? SDL_Color{150, 110, 230, 255} : SDL_Color{110, 70, 180, 200});
-    drawText(renderer, row.x + 10, row.y + 4, fitText(item.game.title, 58), kWhite);
+    constexpr int kSizeColumn = 680; // the size and state start here
+    drawText(renderer, row.x + 10, row.y + 4, fitText(item.game.title, kSizeColumn - 26), kWhite);
     const uint64_t bundleBytes = item.bundle.totalSize();
     const uint64_t bytes = bundleBytes > 0 ? bundleBytes : item.game.sizeBytes;
-    drawText(renderer, row.x + 680, row.y + 4, humanSize(bytes) + " " + queueStateName(item.state), kWhite);
+    drawText(renderer, row.x + kSizeColumn, row.y + 4, humanSize(bytes) + " " + queueStateName(item.state), kWhite);
     if (showsErrorLine(item)) {
-        drawText(renderer, row.x + 10, row.y + 22, fitText(item.error, 58), kFailureColor);
+        drawText(renderer, row.x + 10, row.y + 22, fitText(item.error, row.w - 20), kFailureColor);
     }
 }
 

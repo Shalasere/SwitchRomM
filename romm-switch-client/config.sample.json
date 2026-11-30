@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "server_url": "http://192.168.1.100:8080",
+  "api_token": "",
+  "username": "",
+  "password": "",
+  "download_dir": "sdmc:/romm_cache",
+  "http_timeout_seconds": 30,
+  "fat32_safe": true,
+  "log_level": "info",
+  "speed_test_url": ""
+}

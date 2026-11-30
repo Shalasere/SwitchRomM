@@ -165,6 +165,8 @@ public:
 
     Node& set(const char* key, bool value);
     Node& set(const char* key, const Node& child);
+    // A copy of a value read from a Document, whatever its type.
+    Node& set(const char* key, Value value);
 
     Node& push(const std::string& value);
 

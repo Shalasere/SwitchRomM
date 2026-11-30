@@ -8,6 +8,7 @@
 #include "romm/download_manager.hpp"
 #include "romm/errors.hpp"
 #include "romm/status.hpp"
+#include "romm/ui/font.hpp"
 #include "romm/ui/render.hpp"
 
 #include <SDL2/SDL.h>
@@ -98,13 +99,6 @@ void fillRect(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Color color);
 
 // Draw the translucent panel the info views (diagnostics, updater, error) put their text on.
 SDL_Rect drawInfoPanel(SDL_Renderer* renderer, SDL_Color fill);
-
-// Fold to the font's ASCII and cut to `maxChars`, adding "..." when shortened.
-std::string fitText(const std::string& text, size_t maxChars);
-
-// Like fitText, but spaces count as half a character, which suits the proportional-looking
-// spacing of long ROM titles.
-std::string fitTextTight(const std::string& text, double maxUnits);
 
 // Clamp a selection index into [0, count - 1] (0 when the list is empty).
 int clampSelection(int index, size_t count);

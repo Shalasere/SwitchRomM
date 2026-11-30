@@ -14,8 +14,8 @@ void stopSystemServices();
 // Install an update downloaded in an earlier session before anything else uses the .nro.
 void installStagedUpdate(int argc, char** argv);
 
-// Mount romfs and load the bitmap font from it. Returns whether romfs is mounted.
-bool mountRomfsAndLoadFont();
+// Mount romfs (bundled platform preferences). Returns whether it is mounted.
+bool mountRomfs();
 
 struct SdlVideo {
     SDL_Window* window{nullptr};
@@ -23,7 +23,7 @@ struct SdlVideo {
     SDL_GameController* pad{nullptr}; // nullptr if no controller could be opened
 };
 
-// Full-screen window, software renderer and the first game controller. Returns false (with
+// Full-screen window, software renderer, the console's shared fonts and the first game controller. Returns false (with
 // whatever did open left in `video` for closeSdlVideo) if the window or renderer fail.
 bool openSdlVideo(SdlVideo& video);
 void closeSdlVideo(SdlVideo& video);

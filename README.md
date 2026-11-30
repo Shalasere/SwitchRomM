@@ -12,19 +12,22 @@ Settings and state live in `sdmc:/config/romm_switch_client/`; downloads default
 
 ### Configuration (optional)
 
-Pairing on the console is enough. To configure by hand instead, put `.env` (or `config.json`) in `sdmc:/config/romm_switch_client/`:
+Pairing on the console is enough. To configure by hand instead, put `config.json` in `sdmc:/config/romm_switch_client/` (a starting point is [`config.sample.json`](romm-switch-client/config.sample.json)):
 
-```
-SERVER_URL=https://YOUR_ROMM_HOST:PORT     # http:// and https:// are supported
-API_TOKEN=                                  # or USERNAME= / PASSWORD=
-DOWNLOAD_DIR=sdmc:/romm_cache               # platform/title subfolders are created
-HTTP_TIMEOUT_SECONDS=30
-FAT32_SAFE=true                             # split files over 4 GiB into DBI-style parts
-LOG_LEVEL=info                              # debug|info|warn|error
-SPEED_TEST_URL=                             # optional; leave blank to skip
+```json
+{
+  "schema_version": 1,
+  "server_url": "https://YOUR_ROMM_HOST:PORT",
+  "api_token": "",
+  "download_dir": "sdmc:/romm_cache",
+  "fat32_safe": true,
+  "log_level": "info"
+}
 ```
 
-`config.json` overrides `.env` on the same keys. A device paired on the console overrides a manual `API_TOKEN` for the same server. All keys are in [docs/config.md](docs/config.md).
+`http://` and `https://` both work; `username` and `password` can replace `api_token`. Comments (`//`) and trailing commas are allowed. A device paired on the console overrides a manual `api_token` for the same server. All keys are in [docs/config.md](docs/config.md).
+
+Older releases also read a `.env` file. The first launch of 0.4 folds it into `config.json` (`config.json` wins where both set a key) and renames it `.env.migrated`.
 
 ### Controls
 
@@ -48,7 +51,7 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started), then the Switch
 
 ```sh
 pacman -Syu
-pacman -S devkitA64 switch-dev switch-tools switch-sdl2 switch-curl
+pacman -S devkitA64 switch-dev switch-tools switch-sdl2 switch-sdl2_ttf switch-curl
 ```
 
 `switch-sdl2` and `switch-curl` pull in mesa, mbedTLS and zlib. Then:
@@ -100,5 +103,5 @@ Bump `APP_VERSION` in `romm-switch-client/Makefile`, commit, then push a matchin
 - [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT), `source/qrcodegen.c`.
 - [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain or MIT), `include/stb_image_full.h`.
 - [Catch2](https://github.com/catchorg/Catch2) (Boost Software License 1.0), host tests only, `tests/include/catch.hpp`.
-- HD44780 character-set bitmap font from [eleif.net](http://eleif.net/HD44780.html), `romfs/HD44780_font.txt`.
+- [SDL_ttf](https://github.com/libsdl-org/SDL_ttf), [FreeType](https://freetype.org/) and [HarfBuzz](https://harfbuzz.github.io/) through devkitPro's portlibs; text is drawn with the console's own system fonts.
 - [yyjson](https://github.com/ibireme/yyjson) 0.13.0 by YaoYuan (MIT), `source/yyjson.c` and `include/yyjson.h`, for all JSON.

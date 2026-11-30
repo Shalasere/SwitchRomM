@@ -227,6 +227,13 @@ Node& Node::set(const char* key, const Node& child) {
     return *this;
 }
 
+Node& Node::set(const char* key, Value value) {
+    if (yyjson_mut_val* copy = yyjson_val_mut_copy(doc_, value.raw())) {
+        yyjson_mut_obj_put(val_, yyjson_mut_strcpy(doc_, key), copy);
+    }
+    return *this;
+}
+
 Node& Node::push(const std::string& value) {
     yyjson_mut_arr_append(val_, yyjson_mut_strncpy(doc_, value.data(), value.size()));
     return *this;

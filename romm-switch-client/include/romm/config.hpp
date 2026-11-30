@@ -34,8 +34,9 @@ struct Config {
     std::string platformPrefsPathRomfs{"romfs:/platform_prefs.json"};
 };
 
-// Read `.env` and then `config.json` (JSON wins on shared keys) into `outCfg`, which supplies the
-// defaults, and validate the result. The paths default to the app's folder on the SD card.
+// Read config.json into `outCfg`, which supplies the defaults, and validate the result. A .env
+// left by an older release is first folded into config.json (config.json wins on shared keys) and
+// renamed .env.migrated. The paths default to the app's folder on the SD card.
 bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo = nullptr,
                 const std::string& envPath = kEnvConfigPath, const std::string& jsonPath = kJsonConfigPath);
 

@@ -5,7 +5,11 @@
 #include <initializer_list>
 #include <cerrno>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <utility>
+#include <vector>
 #include <cctype>
 #include <sstream>
 
@@ -115,24 +119,18 @@ static void stripInlineComment(std::string& val) {
     }
 }
 
-static bool parseEnvStream(std::istream& in, Config& outCfg) {
+// The KEY=VALUE lines of a .env file, keys lower-cased, with comments, quotes and "export" handled.
+static std::vector<std::pair<std::string, std::string>> readEnvPairs(std::istream& in) {
+    std::vector<std::pair<std::string, std::string>> pairs;
     std::string line;
     while (std::getline(in, line)) {
         trim(line);
-        if (line.empty()) {
-            continue;
-        }
-
         // Allow common "export KEY=VALUE" style lines.
         if (line.rfind("export ", 0) == 0) {
             line = line.substr(7);
             trim(line);
-            if (line.empty()) {
-                continue;
-            }
         }
-
-        if (line[0] == '#' || line[0] == ';') {
+        if (line.empty() || line[0] == '#' || line[0] == ';') {
             continue;
         }
         auto pos = line.find('=');
@@ -142,8 +140,56 @@ static bool parseEnvStream(std::istream& in, Config& outCfg) {
         std::string key = toLower(line.substr(0, pos));
         std::string val = line.substr(pos + 1);
         trim(key);
-        trim(val);
         stripInlineComment(val);
+        pairs.emplace_back(std::move(key), std::move(val));
+    }
+    return pairs;
+}
+
+static bool envTrue(const std::string& value) {
+    const std::string v = toLower(value);
+    return v == "1" || v == "true" || v == "yes";
+}
+
+static bool envSeconds(const std::string& value, long& secs) {
+    char* end = nullptr;
+    errno = 0;
+    secs = std::strtol(value.c_str(), &end, 10);
+    return errno == 0 && end != value.c_str() && *end == '\0';
+}
+
+// The .env keys the app reads; each is the same name as a config.json key, in lower case.
+const char* const kEnvKeys[] = {"server_url",
+                                "api_token",
+                                "username",
+                                "password",
+                                "platform",
+                                "download_dir",
+                                "http_timeout_seconds",
+                                "fat32_safe",
+                                "log_level",
+                                "speed_test_url",
+                                "platform_prefs_mode",
+                                "platform_prefs_sd",
+                                "platform_prefs_romfs"};
+
+static bool isEnvKey(const std::string& key) {
+    for (const char* known : kEnvKeys) {
+        if (key == known) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Releases before 0.4 read .env; it is now only converted into config.json (see migrateEnvFile),
+// and read directly only if that conversion fails.
+static bool parseEnv(const std::string& path, Config& outCfg) {
+    std::ifstream f(path);
+    if (!f) {
+        return false;
+    }
+    for (const auto& [key, val] : readEnvPairs(f)) {
         if (key == "server_url") {
             outCfg.serverUrl = val;
         } else if (key == "api_token") {
@@ -157,15 +203,12 @@ static bool parseEnvStream(std::istream& in, Config& outCfg) {
         } else if (key == "download_dir") {
             outCfg.downloadDir = val;
         } else if (key == "http_timeout_seconds") {
-            char* end = nullptr;
-            errno = 0;
-            long secs = std::strtol(val.c_str(), &end, 10);
-            if (errno != 0 || end == val.c_str() || *end != '\0' || !setHttpTimeoutSeconds(secs, outCfg)) {
+            long secs = 0;
+            if (!envSeconds(val, secs) || !setHttpTimeoutSeconds(secs, outCfg)) {
                 logLine("Ignoring invalid HTTP_TIMEOUT_SECONDS (expected 1-3600): " + val);
             }
         } else if (key == "fat32_safe") {
-            std::string v = toLower(val);
-            outCfg.fat32Safe = (v == "1" || v == "true" || v == "yes");
+            outCfg.fat32Safe = envTrue(val);
         } else if (key == "log_level") {
             outCfg.logLevel = toLower(val);
         } else if (key == "speed_test_url") {
@@ -179,14 +222,6 @@ static bool parseEnvStream(std::istream& in, Config& outCfg) {
         }
     }
     return true;
-}
-
-static bool parseEnv(const std::string& path, Config& outCfg) {
-    std::ifstream f(path);
-    if (!f) {
-        return false;
-    }
-    return parseEnvStream(f, outCfg);
 }
 
 constexpr int kConfigSchemaLegacy = 0;
@@ -231,6 +266,18 @@ static json::Value configValue(json::Value obj, const char* key, int fileSchema)
         }
     }
     return value;
+}
+
+// The current name for `key`: itself, or what a schema 0 file's older name now is.
+static std::string canonicalKey(const std::string& key) {
+    for (const auto& entry : kLegacyKeys) {
+        for (const char* alias : entry.aliases) {
+            if (key == alias) {
+                return entry.key;
+            }
+        }
+    }
+    return key;
 }
 
 static bool readSchemaVersion(json::Value obj, int& outVersion, std::string& outError) {
@@ -315,6 +362,109 @@ static bool parseJson(const std::string& path, Config& outCfg, std::string& outE
     return true;
 }
 
+// Replace `path` with `text`, keeping the previous file as `path`.bak. Horizon's rename does not
+// replace an existing file, so each step removes its target first.
+static bool replaceFile(const std::string& path, const std::string& text) {
+    namespace fs = std::filesystem;
+    const std::string tmp = path + ".tmp";
+    const std::string bak = path + ".bak";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << text;
+        out.flush();
+        if (!out.good()) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    const bool hadOld = fs::exists(path, ec);
+    if (hadOld) {
+        fs::remove(bak, ec);
+        fs::rename(path, bak, ec);
+        if (ec) {
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    fs::rename(tmp, path, ec);
+    if (ec && hadOld) {
+        std::error_code restore;
+        fs::rename(bak, path, restore); // put the old file back
+    }
+    return !ec;
+}
+
+// Fold a .env into config.json and set the .env aside as .env.migrated. config.json keeps
+// precedence on keys both set, as when both were read. False (leaving both files untouched) when
+// there is no .env or anything fails, in which case both files are still read the old way.
+static bool migrateEnvFile(const std::string& envPath, const std::string& jsonPath) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::exists(envPath, ec)) {
+        return false;
+    }
+    std::vector<std::pair<std::string, std::string>> envPairs;
+    {
+        // Closed before the rename below: Horizon cannot rename an open file.
+        std::ifstream env(envPath);
+        if (!env) {
+            return false;
+        }
+        envPairs = readEnvPairs(env);
+    }
+    json::Builder b;
+    json::Node root = b.object();
+    root.set("schema_version", kConfigSchemaCurrent);
+    for (const auto& [key, val] : envPairs) {
+        if (!isEnvKey(key)) {
+            continue;
+        }
+        long secs = 0;
+        if (key == "http_timeout_seconds" && envSeconds(val, secs)) {
+            root.set(key.c_str(), static_cast<int64_t>(secs));
+        } else if (key == "fat32_safe") {
+            root.set(key.c_str(), envTrue(val));
+        } else {
+            root.set(key.c_str(), val);
+        }
+    }
+    if (fs::exists(jsonPath, ec)) {
+        std::string text;
+        {
+            std::ifstream in(jsonPath, std::ios::binary);
+            text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        }
+        json::Document doc;
+        int schema = kConfigSchemaLegacy;
+        std::string schemaError;
+        if (!doc.parse(text) || !doc.root().isObject() || !readSchemaVersion(doc.root(), schema, schemaError)) {
+            logLine("Not converting .env: config.json needs fixing first.");
+            return false;
+        }
+        for (auto [key, value] : doc.root().members()) {
+            if (key == "schema_version") {
+                continue;
+            }
+            // An older config.json's key names become the current ones, which it overrides.
+            root.set((schema == kConfigSchemaLegacy ? canonicalKey(key) : key).c_str(), value);
+        }
+    }
+    if (!replaceFile(jsonPath, b.write(root, true) + "\n")) {
+        logLine("Could not write config.json; still reading .env.");
+        return false;
+    }
+    const std::string migrated = envPath + ".migrated";
+    fs::remove(migrated, ec);
+    fs::rename(envPath, migrated, ec);
+    if (ec) {
+        // config.json already holds everything, so reading the .env too changes nothing.
+        logLine("Converted .env into config.json but could not rename it: " + ec.message());
+    } else {
+        logLine("Converted .env into config.json; the old file is now .env.migrated.");
+    }
+    return true;
+}
+
 bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo, const std::string& envPath,
                 const std::string& jsonPath) {
     if (outInfo) {
@@ -322,11 +472,12 @@ bool loadConfig(Config& outCfg, std::string& outError, ErrorInfo* outInfo, const
     }
     outError.clear();
 
-    bool envTried = parseEnv(envPath, outCfg);
-    bool jsonTried = parseJson(jsonPath, outCfg, outError);
+    // One settings file: an old .env is converted the first time. Only if that fails is it still read.
+    const bool envTried = !migrateEnvFile(envPath, jsonPath) && parseEnv(envPath, outCfg);
+    const bool jsonTried = parseJson(jsonPath, outCfg, outError);
 
     if (!envTried && !jsonTried) {
-        setConfigError(outError, outInfo, "Missing config: place .env at " + envPath, ErrorCode::ConfigMissing,
+        setConfigError(outError, outInfo, "Missing config: place config.json at " + jsonPath, ErrorCode::ConfigMissing,
                        "Configuration file is missing.");
         return false;
     }
