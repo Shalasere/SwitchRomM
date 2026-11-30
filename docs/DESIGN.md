@@ -1,6 +1,6 @@
 # Design
 
-How `romm-switch-client/` is put together, for someone about to change it. The November 2026 architecture review (`ARCHITECTURE-REVIEW-2026-11.md`, kept as a dated record) explains why it looks this way.
+How `romm-switch-client/` is put together, for someone about to change it. The [November 2026 architecture review](ARCHITECTURE-REVIEW-2026-11.md) (a dated record, not kept current) explains why it looks this way.
 
 ## Threads and state
 
